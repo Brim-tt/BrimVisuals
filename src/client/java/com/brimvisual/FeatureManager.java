@@ -1,18 +1,20 @@
 package com.brimvisual;
 
-import java.util.ArrayList;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+
 import java.util.List;
 
 public class FeatureManager {
-    private static final List<Feature> FEATURES = new ArrayList<>();
+    public static final List<Feature> FEATURES = List.of(new AutoSprint(), new Zoom());
 
-    public static void register(Feature... features) {
-        for (Feature f : features) {
-            FEATURES.add(f);
+    public static void register() {
+        for (Feature feature : FEATURES) {
+            feature.registerKey();
         }
-    }
-
-    public static List<Feature> getAll() {
-        return FEATURES;
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            for (Feature feature : FEATURES) {
+                feature.tick(client);
+            }
+        });
     }
 }

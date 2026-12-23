@@ -1,28 +1,44 @@
 package com.brimvisual;
 
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.KeyMapping;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyMapping;
+import net.minecraft.client.option.SimpleOption;
 import org.lwjgl.glfw.GLFW;
 
 public class Zoom extends Feature {
-    public static KeyMapping KEY;
-    private boolean zooming;
+    private KeyMapping key;
+    private boolean zooming = false;
+    private int baseFov = 70;
 
     public Zoom() {
         super("Zoom");
     }
 
+    @Override
     public void registerKey() {
-        KEY = new KeyMapping("key.brimvisual.zoom", GLFW.GLFW_KEY_C, "key.categories.misc");
-        KeyBindingHelper.registerKeyBinding(KEY);
+        key = KeyBindingHelper.registerKeyBinding(
+                new KeyMapping("key.brimvisual.zoom", GLFW.GLFW_KEY_C, KeyMapping.Category.MISC));
     }
 
     @Override
-    public void onTick(net.minecraft.client.Minecraft client) {
-        if (KEY != null) zooming = KEY.isDown();
-    }
+    public void tick(MinecraftClient client) {
+        if (client.player == null) {
+            return;
+        }
+        SimpleOption<Integer> fov = client.options.getFov();
+        boolean pressed = key.isPressed();
 
-    public boolean isZooming() {
-        return zooming;
+        if (pressed && !zooming) {
+            baseFov = fov.getValue();
+            zooming = true;
+        } else if (!pressed && zooming) {
+            zooming = false;
+            fov.setValue(baseFov);
+        }
+
+        if (zooming) {
+            fov.setValue(Math.max(5, baseFov / 4));
+        }
     }
 }

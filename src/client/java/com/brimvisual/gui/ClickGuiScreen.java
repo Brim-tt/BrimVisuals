@@ -17,10 +17,10 @@ public class ClickGuiScreen extends Screen {
 
         for (Feature feature : FeatureManager.FEATURES) {
             ButtonWidget button = ButtonWidget.builder(
-                    Text.literal(feature.getName() + ": " + (feature.isEnabled() ? "ON" : "OFF")),
+                    Text.literal(feature.getName() + ": " + (feature.isEnabled() ? "ВКЛ" : "ВЫКЛ")),
                     btn -> {
                         feature.toggle();
-                        btn.setMessage(Text.literal(feature.getName() + ": " + (feature.isEnabled() ? "ON" : "OFF")));
+                        btn.setMessage(Text.literal(feature.getName() + ": " + (feature.isEnabled() ? "ВКЛ" : "ВЫКЛ")));
                     })
                     .dimensions(this.width / 2 - 100, y, 200, 20)
                     .build();
@@ -28,7 +28,7 @@ public class ClickGuiScreen extends Screen {
             y += 24;
         }
 
-        this.addDrawableChild(ButtonWidget.builder(Text.literal("Done"), btn -> this.close())
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть"), btn -> this.close())
                 .dimensions(this.width / 2 - 100, y + 10, 200, 20)
                 .build());
     }

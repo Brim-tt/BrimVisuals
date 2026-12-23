@@ -1,16 +1,18 @@
 {
   "schemaVersion": 1,
   "id": "brimvisual",
-  "version": "${version}",
+  "version": "1.0.0",
   "name": "BrimVisual",
-  "description": "Visual client mod",
-  "environment": "client",
+  "description": "Визуальный мод: Fullbright, Zoom, FPS, координаты, клавиши, цель-инфо",
+  "authors": ["Brim-tt"],
   "entrypoints": {
+    "main": ["com.brimvisual.BrimVisual"],
     "client": ["com.brimvisual.BrimVisualClient"]
   },
   "depends": {
-    "fabricloader": ">=0.19.0",
+    "fabricloader": ">=0.16.0",
     "fabric-api": "*",
-    "minecraft": "~1.21"
+    "minecraft": ">=1.21.9",
+    "java": ">=21"
   }
 }

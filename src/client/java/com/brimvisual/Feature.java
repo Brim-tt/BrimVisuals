@@ -1,23 +1,30 @@
 package com.brimvisual;
 
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.MinecraftClient;
 
 public abstract class Feature {
     private final String name;
-    private boolean enabled;
+    private boolean enabled = false;
 
-    public Feature(String name) {
+    protected Feature(String name) {
         this.name = name;
     }
 
-    public String getName() { return name; }
-    public boolean isEnabled() { return enabled; }
-
-    public void setEnabled(boolean value) {
-        this.enabled = value;
+    public String getName() {
+        return name;
     }
 
-    public void toggle() { setEnabled(!enabled); }
+    public boolean isEnabled() {
+        return enabled;
+    }
 
-    public void onTick(Minecraft client) {}
+    public void toggle() {
+        enabled = !enabled;
+    }
+
+    public void registerKey() {
+    }
+
+    public void tick(MinecraftClient client) {
+    }
 }

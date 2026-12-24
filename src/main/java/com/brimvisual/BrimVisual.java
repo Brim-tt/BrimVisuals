@@ -1,4 +1,5 @@
 package com.brimvisual;
+import net.minecraft.util.Identifier;
 
 import net.fabricmc.api.ModInitializer;
 
@@ -25,6 +26,6 @@ public class BrimVisual implements ModInitializer {
 	}
 
 	public static Identifier id(String path) {
-		return Identifier.fromNamespaceAndPath(MOD_ID, path);
+		return Identifier.of(MOD_ID, path);
 	}
 }

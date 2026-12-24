@@ -66,7 +66,6 @@ jobs:
                       Field field = SimpleOption.class.getDeclaredField("value");
                       field.setAccessible(true);
                       field.set(option, value);
-                      LOGGER.info("BrimVisual: запись настроек прошла, значение {}", value);
                       return true;
                   } catch (Throwable direct) {
                       try {
@@ -78,14 +77,11 @@ jobs:
                               if (field.getType() == Object.class || field.getType().isInstance(value)) {
                                   field.setAccessible(true);
                                   field.set(option, value);
-                                  LOGGER.info("BrimVisual: запись прошла через запасное поле '{}'", field.getName());
                                   return true;
                               }
                           }
-                      } catch (Throwable scanError) {
-                          LOGGER.error("BrimVisual: запасной поиск поля упал", scanError);
+                      } catch (Throwable ignored) {
                       }
-                      LOGGER.error("BrimVisual: прямая запись не удалась: {}", direct.toString());
                       try {
                           option.setValue(value);
                       } catch (Throwable ignored) {
@@ -165,9 +161,15 @@ jobs:
           import org.lwjgl.glfw.GLFW;
 
           public class Zoom extends Feature {
+              private static final double ZOOM_FACTOR = 5.0;
+              private static final double SMOOTHING = 0.22;
+              private static final double SENS_MULTIPLIER = 0.3;
+
               private KeyBinding key;
               private boolean zooming = false;
-              private Integer baseFov = null;
+              private int baseFov = 70;
+              private double currentFov;
+              private Double savedSensitivity = null;
 
               public Zoom() {
                   super("Zoom");
@@ -187,32 +189,60 @@ jobs:
               public void tick(MinecraftClient client) {
                   if (client.player == null) {
                       if (zooming) {
-                          restore(client);
-                          zooming = false;
+                          forceStop(client);
                       }
                       return;
                   }
-                  SimpleOption<Integer> fov = client.options.getFov();
+
                   boolean pressed = key.isPressed();
 
                   if (pressed && !zooming) {
-                      baseFov = fov.getValue();
+                      baseFov = client.options.getFov().getValue();
+                      currentFov = baseFov;
                       zooming = true;
-                      int target = Math.max(8, baseFov / 5);
-                      OptionsUtil.setUnchecked(fov, target);
-                      if (fov.getValue().equals(baseFov)) {
-                          fov.setValue(30);
-                      }
-                  } else if (!pressed && zooming) {
-                      restore(client);
+                      savedSensitivity = client.options.getMouseSensitivity().getValue();
+                      applySensitivity(client, savedSensitivity * SENS_MULTIPLIER);
+                  }
+
+                  if (!zooming) {
+                      return;
+                  }
+
+                  double target = pressed ? Math.max(8, baseFov / ZOOM_FACTOR) : baseFov;
+                  currentFov += (target - currentFov) * SMOOTHING;
+
+                  SimpleOption<Integer> fov = client.options.getFov();
+                  OptionsUtil.setUnchecked(fov, (int) Math.round(currentFov));
+
+                  if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
+                      OptionsUtil.setUnchecked(fov, baseFov);
+                      restoreSensitivity(client);
                       zooming = false;
                   }
               }
 
-              private void restore(MinecraftClient client) {
-                  if (baseFov != null) {
+              private void forceStop(MinecraftClient client) {
+                  restoreSensitivity(client);
+                  if (baseFov > 0) {
                       OptionsUtil.setUnchecked(client.options.getFov(), baseFov);
-                      baseFov = null;
+                  }
+                  zooming = false;
+              }
+
+              private void applySensitivity(MinecraftClient client, double value) {
+                  if (value < 0.0) {
+                      value = 0.0;
+                  }
+                  if (value > 1.0) {
+                      value = 1.0;
+                  }
+                  OptionsUtil.setUnchecked(client.options.getMouseSensitivity(), value);
+              }
+
+              private void restoreSensitivity(MinecraftClient client) {
+                  if (savedSensitivity != null) {
+                      applySensitivity(client, savedSensitivity);
+                      savedSensitivity = null;
                   }
               }
           }
@@ -347,12 +377,8 @@ jobs:
                   context.drawText(client.textRenderer, "BrimVisual", x, y, 0x55FF55, true);
                   context.drawText(client.textRenderer, "Right Shift - menu", x, y + 12, 0xFFFFFF, true);
 
-                  String debug = "FOV: " + client.options.getFov().getValue()
-                          + "  Gamma: " + client.options.getGamma().getValue();
-                  context.drawText(client.textRenderer, debug, x, y + 24, 0xAAAAAA, true);
-
                   if (FeatureManager.ZOOM != null && FeatureManager.ZOOM.isZooming()) {
-                      context.drawText(client.textRenderer, "ZOOM: ВКЛ", x + 90, y + 24, 0x55FF55, true);
+                      context.drawText(client.textRenderer, "ZOOM: ВКЛ", x, y + 24, 0x55FF55, true);
                   }
 
                   int nextY = y + 42;
@@ -519,7 +545,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Fix input API and keybinding field"
+          git diff --cached --quiet || git commit -m "Smooth zoom and reduced sensitivity while zooming"
           git push origin main
 
       - name: Build

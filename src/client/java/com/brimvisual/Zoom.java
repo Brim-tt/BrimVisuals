@@ -22,6 +22,10 @@ public class Zoom extends Feature {
                 "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
     }
 
+    public boolean isZooming() {
+        return zooming;
+    }
+
     @Override
     public void tick(MinecraftClient client) {
         if (client.player == null) {
@@ -37,7 +41,11 @@ public class Zoom extends Feature {
         if (pressed && !zooming) {
             baseFov = fov.getValue();
             zooming = true;
-            OptionsUtil.setUnchecked(fov, Math.max(8, baseFov / 5));
+            int target = Math.max(8, baseFov / 5);
+            OptionsUtil.setUnchecked(fov, target);
+            if (fov.getValue().equals(baseFov)) {
+                fov.setValue(30);
+            }
         } else if (!pressed && zooming) {
             restore(client);
             zooming = false;

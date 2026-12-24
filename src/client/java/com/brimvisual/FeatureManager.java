@@ -10,11 +10,16 @@ import java.util.List;
 
 public class FeatureManager {
     public static final List<Feature> FEATURES = new ArrayList<>();
+    public static HudInfo HUD_INFO;
+    public static CustomCrosshair CROSSHAIR;
+    public static Zoom ZOOM;
 
     public static void register() {
         add(new AutoSprint());
         add(new Zoom());
         add(new Fullbright());
+        add(new HudInfo());
+        add(new CustomCrosshair());
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
@@ -30,5 +35,14 @@ public class FeatureManager {
     private static void add(Feature feature) {
         feature.registerKey();
         FEATURES.add(feature);
+        if (feature instanceof Zoom zoom) {
+            ZOOM = zoom;
+        }
+        if (feature instanceof HudInfo hudInfo) {
+            HUD_INFO = hudInfo;
+        }
+        if (feature instanceof CustomCrosshair crosshair) {
+            CROSSHAIR = crosshair;
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.brimvisual;
 
 import com.brimvisual.gui.ClickGuiScreen;
+import com.brimvisual.OptionsUtil;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -16,6 +17,7 @@ public class BrimVisualClient implements ClientModInitializer {
     public void onInitializeClient() {
         FeatureManager.register();
         TitleScreenButtons.register();
+        OptionsUtil.LOGGER.info("BrimVisual: загружен, функций: {}", FeatureManager.FEATURES.size());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (MENU_KEY.wasPressed()) {

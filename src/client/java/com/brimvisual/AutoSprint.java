@@ -12,7 +12,7 @@ public class AutoSprint extends Feature {
         if (!isEnabled() || client.player == null) {
             return;
         }
-        if (client.options.getForwardKey().isPressed()) {
+        if (client.options.forwardKey.isPressed()) {
             client.player.setSprinting(true);
         }
     }

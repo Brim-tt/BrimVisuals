@@ -8,9 +8,15 @@ import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
 
 public class Zoom extends Feature {
+    private static final double ZOOM_FACTOR = 5.0;
+    private static final double SMOOTHING = 0.22;
+    private static final double SENS_MULTIPLIER = 0.3;
+
     private KeyBinding key;
     private boolean zooming = false;
-    private Integer baseFov = null;
+    private int baseFov = 70;
+    private double currentFov;
+    private Double savedSensitivity = null;
 
     public Zoom() {
         super("Zoom");
@@ -30,32 +36,60 @@ public class Zoom extends Feature {
     public void tick(MinecraftClient client) {
         if (client.player == null) {
             if (zooming) {
-                restore(client);
-                zooming = false;
+                forceStop(client);
             }
             return;
         }
-        SimpleOption<Integer> fov = client.options.getFov();
+
         boolean pressed = key.isPressed();
 
         if (pressed && !zooming) {
-            baseFov = fov.getValue();
+            baseFov = client.options.getFov().getValue();
+            currentFov = baseFov;
             zooming = true;
-            int target = Math.max(8, baseFov / 5);
-            OptionsUtil.setUnchecked(fov, target);
-            if (fov.getValue().equals(baseFov)) {
-                fov.setValue(30);
-            }
-        } else if (!pressed && zooming) {
-            restore(client);
+            savedSensitivity = client.options.getMouseSensitivity().getValue();
+            applySensitivity(client, savedSensitivity * SENS_MULTIPLIER);
+        }
+
+        if (!zooming) {
+            return;
+        }
+
+        double target = pressed ? Math.max(8, baseFov / ZOOM_FACTOR) : baseFov;
+        currentFov += (target - currentFov) * SMOOTHING;
+
+        SimpleOption<Integer> fov = client.options.getFov();
+        OptionsUtil.setUnchecked(fov, (int) Math.round(currentFov));
+
+        if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
+            OptionsUtil.setUnchecked(fov, baseFov);
+            restoreSensitivity(client);
             zooming = false;
         }
     }
 
-    private void restore(MinecraftClient client) {
-        if (baseFov != null) {
+    private void forceStop(MinecraftClient client) {
+        restoreSensitivity(client);
+        if (baseFov > 0) {
             OptionsUtil.setUnchecked(client.options.getFov(), baseFov);
-            baseFov = null;
+        }
+        zooming = false;
+    }
+
+    private void applySensitivity(MinecraftClient client, double value) {
+        if (value < 0.0) {
+            value = 0.0;
+        }
+        if (value > 1.0) {
+            value = 1.0;
+        }
+        OptionsUtil.setUnchecked(client.options.getMouseSensitivity(), value);
+    }
+
+    private void restoreSensitivity(MinecraftClient client) {
+        if (savedSensitivity != null) {
+            applySensitivity(client, savedSensitivity);
+            savedSensitivity = null;
         }
     }
 }

@@ -15,12 +15,8 @@ public class HudOverlay {
         context.drawText(client.textRenderer, "BrimVisual", x, y, 0x55FF55, true);
         context.drawText(client.textRenderer, "Right Shift - menu", x, y + 12, 0xFFFFFF, true);
 
-        String debug = "FOV: " + client.options.getFov().getValue()
-                + "  Gamma: " + client.options.getGamma().getValue();
-        context.drawText(client.textRenderer, debug, x, y + 24, 0xAAAAAA, true);
-
         if (FeatureManager.ZOOM != null && FeatureManager.ZOOM.isZooming()) {
-            context.drawText(client.textRenderer, "ZOOM: ВКЛ", x + 90, y + 24, 0x55FF55, true);
+            context.drawText(client.textRenderer, "ZOOM: ВКЛ", x, y + 24, 0x55FF55, true);
         }
 
         int nextY = y + 42;

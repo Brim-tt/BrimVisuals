@@ -23,13 +23,14 @@ jobs:
           python3 - << 'EOF'
           import re, pathlib
           p = pathlib.Path("src/main/java/com/brimvisual/BrimVisual.java")
-          s = p.read_text()
-          s = re.sub(r"import net\.minecraft\.resources\.[^\n]*\n", "", s)
-          s = s.replace("Identifier.fromNamespaceAndPath(", "Identifier.of(")
-          if "import net.minecraft.util.Identifier;" not in s:
-              s = re.sub(r"(package com\.brimvisual;\n)", r"\1import net.minecraft.util.Identifier;\n", s, count=1)
-          p.write_text(s)
-          print("BrimVisual.java готов")
+          if p.exists():
+              s = p.read_text()
+              s = re.sub(r"import net\.minecraft\.resources\.[^\n]*\n", "", s)
+              s = s.replace("Identifier.fromNamespaceAndPath(", "Identifier.of(")
+              if "import net.minecraft.util.Identifier;" not in s:
+                  s = re.sub(r"(package com\.brimvisual;\n)", r"\1import net.minecraft.util.Identifier;\n", s, count=1)
+              p.write_text(s)
+          print("OK")
           EOF
 
       - name: Delete template mixins
@@ -40,13 +41,176 @@ jobs:
           import json, pathlib
           p = pathlib.Path("src/main/resources/fabric.mod.json")
           d = json.loads(p.read_text())
-          removed = d.pop("mixins", None)
+          d.pop("mixins", None)
           p.write_text(json.dumps(d, indent=2))
-          print("mixins из fabric.mod.json удалены:", removed)
+          print("OK")
           EOF
 
-      - name: Rewrite HudOverlay.java
+      - name: Write Java files
         run: |
+          cat > src/client/java/com/brimvisual/OptionsUtil.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.option.SimpleOption;
+
+          import java.lang.reflect.Field;
+
+          public class OptionsUtil {
+              public static <T> void setUnchecked(SimpleOption<T> option, T value) {
+                  try {
+                      Field field = SimpleOption.class.getDeclaredField("value");
+                      field.setAccessible(true);
+                      field.set(option, value);
+                  } catch (Throwable e) {
+                      option.setValue(value);
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Feature.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+
+          public abstract class Feature {
+              private final String name;
+              private boolean enabled = false;
+
+              public Feature(String name) {
+                  this.name = name;
+              }
+
+              public String getName() {
+                  return name;
+              }
+
+              public boolean isEnabled() {
+                  return enabled;
+              }
+
+              public void setEnabled(boolean enabled) {
+                  this.enabled = enabled;
+              }
+
+              public void registerKey() {
+              }
+
+              public void onToggle(MinecraftClient client) {
+              }
+
+              public void tick(MinecraftClient client) {
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/AutoSprint.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+
+          public class AutoSprint extends Feature {
+              public AutoSprint() {
+                  super("Auto Sprint");
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (!isEnabled() || client.player == null) {
+                      return;
+                  }
+                  if (client.options.getForwardKey().isPressed()) {
+                      client.player.setSprinting(true);
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Zoom.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.option.SimpleOption;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class Zoom extends Feature {
+              private KeyBinding key;
+              private boolean zooming = false;
+              private Integer baseFov = null;
+
+              public Zoom() {
+                  super("Zoom");
+              }
+
+              @Override
+              public void registerKey() {
+                  key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (client.player == null) {
+                      if (zooming) {
+                          restore(client);
+                          zooming = false;
+                      }
+                      return;
+                  }
+                  SimpleOption<Integer> fov = client.options.getFov();
+                  boolean pressed = key.isPressed();
+
+                  if (pressed && !zooming) {
+                      baseFov = fov.getValue();
+                      zooming = true;
+                      OptionsUtil.setUnchecked(fov, Math.max(8, baseFov / 5));
+                  } else if (!pressed && zooming) {
+                      restore(client);
+                      zooming = false;
+                  }
+              }
+
+              private void restore(MinecraftClient client) {
+                  if (baseFov != null) {
+                      OptionsUtil.setUnchecked(client.options.getFov(), baseFov);
+                      baseFov = null;
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Fullbright.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.option.SimpleOption;
+
+          public class Fullbright extends Feature {
+              private double previousGamma = -1.0;
+
+              public Fullbright() {
+                  super("Fullbright");
+              }
+
+              @Override
+              public void onToggle(MinecraftClient client) {
+                  if (client == null || client.options == null) {
+                      return;
+                  }
+                  SimpleOption<Double> gamma = client.options.getGamma();
+                  if (isEnabled()) {
+                      previousGamma = gamma.getValue();
+                      OptionsUtil.setUnchecked(gamma, 16.0);
+                  } else {
+                      OptionsUtil.setUnchecked(gamma, previousGamma > 0 ? previousGamma : 1.0);
+                  }
+              }
+          }
+          EOF
+
           cat > src/client/java/com/brimvisual/HudOverlay.java << 'EOF'
           package com.brimvisual;
 
@@ -68,6 +232,162 @@ jobs:
           }
           EOF
 
+          cat > src/client/java/com/brimvisual/FeatureManager.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+          import net.minecraft.util.Identifier;
+
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class FeatureManager {
+              public static final List<Feature> FEATURES = new ArrayList<>();
+
+              public static void register() {
+                  add(new AutoSprint());
+                  add(new Zoom());
+                  add(new Fullbright());
+
+                  HudElementRegistry.attachElementBefore(
+                          VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
+                          (g, tracker) -> HudOverlay.render(g));
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      for (Feature feature : FEATURES) {
+                          feature.tick(client);
+                      }
+                  });
+              }
+
+              private static void add(Feature feature) {
+                  feature.registerKey();
+                  FEATURES.add(feature);
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/gui/ClickGuiScreen.java << 'EOF'
+          package com.brimvisual.gui;
+
+          import com.brimvisual.Feature;
+          import com.brimvisual.FeatureManager;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.text.Text;
+
+          public class ClickGuiScreen extends Screen {
+              private static final int PANEL_W = 170;
+              private int panelX;
+              private int panelY;
+              private int panelH;
+
+              public ClickGuiScreen() {
+                  super(Text.literal("BrimVisual"));
+              }
+
+              @Override
+              protected void init() {
+                  panelX = this.width / 2 - PANEL_W / 2;
+                  panelY = this.height / 2 - 90;
+                  panelH = 30 + FeatureManager.FEATURES.size() * 26 + 36;
+              }
+
+              @Override
+              public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                  context.fill(0, 0, this.width, this.height, 0x90000000);
+
+                  context.fill(panelX, panelY, panelX + PANEL_W, panelY + panelH, 0xF0101018);
+                  context.fill(panelX, panelY, panelX + PANEL_W, panelY + 24, 0xF01A2A22);
+                  context.fill(panelX, panelY, panelX + PANEL_W, panelY + 1, 0xFF55FF55);
+
+                  context.drawCenteredTextWithShadow(this.textRenderer, "BrimVisual", panelX + PANEL_W / 2, panelY + 8, 0x55FF55);
+
+                  int y = panelY + 34;
+                  for (Feature feature : FeatureManager.FEATURES) {
+                      drawRow(context, feature, y, mouseX, mouseY);
+                      y += 26;
+                  }
+
+                  context.drawCenteredTextWithShadow(this.textRenderer, "Esc - закрыть", panelX + PANEL_W / 2, panelY + panelH - 14, 0x888888);
+              }
+
+              private void drawRow(DrawContext context, Feature feature, int y, int mouseX, int mouseY) {
+                  int x = panelX + 12;
+                  int w = PANEL_W - 24;
+                  boolean hover = mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + 20;
+                  boolean on = feature.isEnabled();
+
+                  if (hover) {
+                      context.fill(x, y, x + w, y + 20, 0x30282828);
+                  }
+                  int border = on ? 0xFF55FF55 : 0xFF3A3A44;
+                  context.fill(x, y, x + w, y + 1, border);
+                  context.fill(x, y + 19, x + w, y + 20, border);
+                  context.fill(x, y, x + 1, y + 20, border);
+                  context.fill(x + w - 1, y, x + w, y + 20, border);
+
+                  context.drawText(this.textRenderer, feature.getName(), x + 6, y + 6, 0xFFFFFF, true);
+                  String state = on ? "ВКЛ" : "ВЫКЛ";
+                  context.drawText(this.textRenderer, state, x + w - 6 - this.textRenderer.getWidth(state), y + 6, on ? 0x55FF55 : 0x888888, true);
+              }
+
+              @Override
+              public boolean mouseClicked(double mouseX, double mouseY, int button) {
+                  if (button == 0) {
+                      int y = panelY + 34;
+                      for (Feature feature : FeatureManager.FEATURES) {
+                          int x = panelX + 12;
+                          int w = PANEL_W - 24;
+                          if (mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + 20) {
+                              feature.setEnabled(!feature.isEnabled());
+                              feature.onToggle(this.client);
+                              return true;
+                          }
+                          y += 26;
+                      }
+                  }
+                  return super.mouseClicked(mouseX, mouseY, button);
+              }
+
+              @Override
+              public boolean shouldPause() {
+                  return false;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/BrimVisualClient.java << 'EOF'
+          package com.brimvisual;
+
+          import com.brimvisual.gui.ClickGuiScreen;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class BrimVisualClient implements ClientModInitializer {
+              public static final KeyBinding MENU_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                      "key.brimvisual.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.MISC));
+
+              @Override
+              public void onInitializeClient() {
+                  FeatureManager.register();
+                  TitleScreenButtons.register();
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      while (MENU_KEY.wasPressed()) {
+                          client.setScreen(new ClickGuiScreen());
+                      }
+                  });
+              }
+          }
+          EOF
+
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
@@ -79,7 +399,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Remove template mixins, rewrite HudOverlay"
+          git diff --cached --quiet || git commit -m "Fix zoom and fullbright, restyle menu"
           git push origin main
 
       - name: Build

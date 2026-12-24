@@ -25,8 +25,7 @@ jobs:
           import re, pathlib
           p = pathlib.Path("src/main/java/com/brimvisual/BrimVisual.java")
           s = p.read_text()
-          s = s.replace("import net.minecraft.resources.ResourceLocation;", "")
-          s = s.replace("import net.minecraft.resources.*;", "")
+          s = re.sub(r"import net\.minecraft\.resources\.[^\n]*\n", "", s)
           s = s.replace("Identifier.fromNamespaceAndPath(", "Identifier.of(")
           if "import net.minecraft.util.Identifier;" not in s:
               s = re.sub(r"(package com\.brimvisual;\n)", r"\1import net.minecraft.util.Identifier;\n", s, count=1)

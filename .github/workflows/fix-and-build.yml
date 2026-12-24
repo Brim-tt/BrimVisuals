@@ -52,17 +52,45 @@ jobs:
           package com.brimvisual;
 
           import net.minecraft.client.option.SimpleOption;
+          import org.slf4j.Logger;
+          import org.slf4j.LoggerFactory;
 
           import java.lang.reflect.Field;
+          import java.lang.reflect.Modifier;
 
           public class OptionsUtil {
-              public static <T> void setUnchecked(SimpleOption<T> option, T value) {
+              public static final Logger LOGGER = LoggerFactory.getLogger("brimvisual");
+
+              public static <T> boolean setUnchecked(SimpleOption<T> option, T value) {
                   try {
                       Field field = SimpleOption.class.getDeclaredField("value");
                       field.setAccessible(true);
                       field.set(option, value);
-                  } catch (Throwable e) {
-                      option.setValue(value);
+                      LOGGER.info("BrimVisual: запись настроек прошла, значение {}", value);
+                      return true;
+                  } catch (Throwable direct) {
+                      try {
+                          for (Field field : SimpleOption.class.getDeclaredFields()) {
+                              int mods = field.getModifiers();
+                              if (Modifier.isStatic(mods) || Modifier.isFinal(mods)) {
+                                  continue;
+                              }
+                              if (field.getType() == Object.class || field.getType().isInstance(value)) {
+                                  field.setAccessible(true);
+                                  field.set(option, value);
+                                  LOGGER.info("BrimVisual: запись прошла через запасное поле '{}'", field.getName());
+                                  return true;
+                              }
+                          }
+                      } catch (Throwable scanError) {
+                          LOGGER.error("BrimVisual: запасной поиск поля упал", scanError);
+                      }
+                      LOGGER.error("BrimVisual: прямая запись не удалась: {}", direct.toString());
+                      try {
+                          option.setValue(value);
+                      } catch (Throwable ignored) {
+                      }
+                      return false;
                   }
               }
           }
@@ -151,6 +179,10 @@ jobs:
                           "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
               }
 
+              public boolean isZooming() {
+                  return zooming;
+              }
+
               @Override
               public void tick(MinecraftClient client) {
                   if (client.player == null) {
@@ -166,7 +198,11 @@ jobs:
                   if (pressed && !zooming) {
                       baseFov = fov.getValue();
                       zooming = true;
-                      OptionsUtil.setUnchecked(fov, Math.max(8, baseFov / 5));
+                      int target = Math.max(8, baseFov / 5);
+                      OptionsUtil.setUnchecked(fov, target);
+                      if (fov.getValue().equals(baseFov)) {
+                          fov.setValue(30);
+                      }
                   } else if (!pressed && zooming) {
                       restore(client);
                       zooming = false;
@@ -211,6 +247,88 @@ jobs:
           }
           EOF
 
+          cat > src/client/java/com/brimvisual/HudInfo.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.network.PlayerListEntry;
+
+          public class HudInfo extends Feature {
+              private double lastX;
+              private double lastY;
+              private double lastZ;
+              private boolean hasPrev = false;
+              private double speed = 0.0;
+
+              public HudInfo() {
+                  super("HUD Info");
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (!isEnabled() || client.player == null) {
+                      hasPrev = false;
+                      return;
+                  }
+                  double x = client.player.getX();
+                  double y = client.player.getY();
+                  double z = client.player.getZ();
+                  if (hasPrev) {
+                      double dx = x - lastX;
+                      double dy = y - lastY;
+                      double dz = z - lastZ;
+                      speed = Math.sqrt(dx * dx + dy * dy + dz * dz) * 20.0;
+                  }
+                  lastX = x;
+                  lastY = y;
+                  lastZ = z;
+                  hasPrev = true;
+              }
+
+              public int render(DrawContext context, MinecraftClient client, int x, int y) {
+                  int color = 0xDDDDDD;
+                  context.drawText(client.textRenderer, "FPS: " + client.getCurrentFps(), x, y, color, true);
+                  context.drawText(client.textRenderer, "XYZ: " + (int) client.player.getX() + " / "
+                          + (int) client.player.getY() + " / " + (int) client.player.getZ(), x, y + 12, color, true);
+
+                  int ping = 0;
+                  try {
+                      PlayerListEntry entry = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+                      if (entry != null) {
+                          ping = entry.getLatency();
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  context.drawText(client.textRenderer, "Ping: " + ping + " ms", x, y + 24, color, true);
+                  context.drawText(client.textRenderer, String.format("Speed: %.1f b/s", speed), x, y + 36, color, true);
+                  return y + 48;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/CustomCrosshair.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.gui.DrawContext;
+
+          public class CustomCrosshair extends Feature {
+              public CustomCrosshair() {
+                  super("Custom Crosshair");
+              }
+
+              public void render(DrawContext context, MinecraftClient client) {
+                  int cx = client.getWindow().getScaledWidth() / 2;
+                  int cy = client.getWindow().getScaledHeight() / 2;
+                  int size = 5;
+                  int color = 0xFF55FF55;
+                  context.fill(cx - size, cy, cx + size + 1, cy + 1, color);
+                  context.fill(cx, cy - size, cx + 1, cy + size + 1, color);
+              }
+          }
+          EOF
+
           cat > src/client/java/com/brimvisual/HudOverlay.java << 'EOF'
           package com.brimvisual;
 
@@ -225,9 +343,26 @@ jobs:
                   }
                   int x = 4;
                   int y = 4;
-                  context.fill(x - 2, y - 2, x + 120, y + 26, 0x80000000);
+                  context.fill(x - 2, y - 2, x + 140, y + 38, 0x80000000);
                   context.drawText(client.textRenderer, "BrimVisual", x, y, 0x55FF55, true);
                   context.drawText(client.textRenderer, "Right Shift - menu", x, y + 12, 0xFFFFFF, true);
+
+                  String debug = "FOV: " + client.options.getFov().getValue()
+                          + "  Gamma: " + client.options.getGamma().getValue();
+                  context.drawText(client.textRenderer, debug, x, y + 24, 0xAAAAAA, true);
+
+                  if (FeatureManager.ZOOM != null && FeatureManager.ZOOM.isZooming()) {
+                      context.drawText(client.textRenderer, "ZOOM: ВКЛ", x + 90, y + 24, 0x55FF55, true);
+                  }
+
+                  int nextY = y + 42;
+                  if (FeatureManager.HUD_INFO != null && FeatureManager.HUD_INFO.isEnabled()) {
+                      nextY = FeatureManager.HUD_INFO.render(context, client, x, nextY);
+                  }
+
+                  if (FeatureManager.CROSSHAIR != null && FeatureManager.CROSSHAIR.isEnabled()) {
+                      FeatureManager.CROSSHAIR.render(context, client);
+                  }
               }
           }
           EOF
@@ -245,11 +380,16 @@ jobs:
 
           public class FeatureManager {
               public static final List<Feature> FEATURES = new ArrayList<>();
+              public static HudInfo HUD_INFO;
+              public static CustomCrosshair CROSSHAIR;
+              public static Zoom ZOOM;
 
               public static void register() {
                   add(new AutoSprint());
                   add(new Zoom());
                   add(new Fullbright());
+                  add(new HudInfo());
+                  add(new CustomCrosshair());
 
                   HudElementRegistry.attachElementBefore(
                           VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
@@ -265,6 +405,15 @@ jobs:
               private static void add(Feature feature) {
                   feature.registerKey();
                   FEATURES.add(feature);
+                  if (feature instanceof Zoom zoom) {
+                      ZOOM = zoom;
+                  }
+                  if (feature instanceof HudInfo hudInfo) {
+                      HUD_INFO = hudInfo;
+                  }
+                  if (feature instanceof CustomCrosshair crosshair) {
+                      CROSSHAIR = crosshair;
+                  }
               }
           }
           EOF
@@ -363,6 +512,7 @@ jobs:
           package com.brimvisual;
 
           import com.brimvisual.gui.ClickGuiScreen;
+          import com.brimvisual.OptionsUtil;
           import net.fabricmc.api.ClientModInitializer;
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
           import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -378,6 +528,7 @@ jobs:
               public void onInitializeClient() {
                   FeatureManager.register();
                   TitleScreenButtons.register();
+                  OptionsUtil.LOGGER.info("BrimVisual: загружен, функций: {}", FeatureManager.FEATURES.size());
 
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
                       while (MENU_KEY.wasPressed()) {
@@ -399,7 +550,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Fix zoom and fullbright, restyle menu"
+          git diff --cached --quiet || git commit -m "Add diagnostics for zoom and fullbright"
           git push origin main
 
       - name: Build

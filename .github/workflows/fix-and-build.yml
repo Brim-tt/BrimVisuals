@@ -16,7 +16,6 @@ jobs:
       - name: Switch mappings to Yarn
         run: |
           sed -i 's|^\s*mappings .*|    mappings "net.fabricmc:yarn:1.21.11+build.4:v2"|' build.gradle
-          echo "Строка mappings теперь:"
           grep mappings build.gradle
 
       - name: Fix BrimVisual.java for Yarn
@@ -30,119 +29,41 @@ jobs:
           if "import net.minecraft.util.Identifier;" not in s:
               s = re.sub(r"(package com\.brimvisual;\n)", r"\1import net.minecraft.util.Identifier;\n", s, count=1)
           p.write_text(s)
-          print("Готово")
+          print("BrimVisual.java готов")
           EOF
 
-      - name: Write Java files
+      - name: Delete template mixins
         run: |
-          cat > src/client/java/com/brimvisual/Zoom.java << 'EOF'
+          find src -name "*Mixin*.java" -delete
+          find src -name "*.mixins.json" -delete
+          python3 - << 'EOF'
+          import json, pathlib
+          p = pathlib.Path("src/main/resources/fabric.mod.json")
+          d = json.loads(p.read_text())
+          removed = d.pop("mixins", None)
+          p.write_text(json.dumps(d, indent=2))
+          print("mixins из fabric.mod.json удалены:", removed)
+          EOF
+
+      - name: Rewrite HudOverlay.java
+        run: |
+          cat > src/client/java/com/brimvisual/HudOverlay.java << 'EOF'
           package com.brimvisual;
 
-          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
           import net.minecraft.client.MinecraftClient;
-          import net.minecraft.client.option.KeyBinding;
-          import net.minecraft.client.option.SimpleOption;
-          import net.minecraft.client.util.InputUtil;
-          import org.lwjgl.glfw.GLFW;
+          import net.minecraft.client.gui.DrawContext;
 
-          public class Zoom extends Feature {
-              private KeyBinding key;
-              private boolean zooming = false;
-              private int baseFov = 70;
-
-              public Zoom() {
-                  super("Zoom");
-              }
-
-              @Override
-              public void registerKey() {
-                  key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                          "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
-              }
-
-              @Override
-              public void tick(MinecraftClient client) {
+          public class HudOverlay {
+              public static void render(DrawContext context) {
+                  MinecraftClient client = MinecraftClient.getInstance();
                   if (client.player == null) {
                       return;
                   }
-                  SimpleOption<Integer> fov = client.options.getFov();
-                  boolean pressed = key.isPressed();
-
-                  if (pressed && !zooming) {
-                      baseFov = fov.getValue();
-                      zooming = true;
-                  } else if (!pressed && zooming) {
-                      zooming = false;
-                      fov.setValue(baseFov);
-                  }
-
-                  if (zooming) {
-                      fov.setValue(Math.max(5, baseFov / 4));
-                  }
-              }
-          }
-          EOF
-          cat > src/client/java/com/brimvisual/BrimVisualClient.java << 'EOF'
-          package com.brimvisual;
-
-          import com.brimvisual.gui.ClickGuiScreen;
-          import net.fabricmc.api.ClientModInitializer;
-          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-          import net.minecraft.client.option.KeyBinding;
-          import net.minecraft.client.util.InputUtil;
-          import org.lwjgl.glfw.GLFW;
-
-          public class BrimVisualClient implements ClientModInitializer {
-              public static final KeyBinding MENU_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                      "key.brimvisual.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.MISC));
-
-              @Override
-              public void onInitializeClient() {
-                  FeatureManager.register();
-                  TitleScreenButtons.register();
-
-                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      while (MENU_KEY.wasPressed()) {
-                          client.setScreen(new ClickGuiScreen());
-                      }
-                  });
-              }
-          }
-          EOF
-          cat > src/client/java/com/brimvisual/FeatureManager.java << 'EOF'
-          package com.brimvisual;
-
-          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
-          import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
-          import net.minecraft.util.Identifier;
-
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public class FeatureManager {
-              public static final List<Feature> FEATURES = new ArrayList<>();
-
-              public static void register() {
-                  add(new AutoSprint());
-                  add(new Zoom());
-                  add(new Fullbright());
-
-                  HudElementRegistry.attachElementBefore(
-                          VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
-                          (g, tracker) -> HudOverlay.render(g));
-
-                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                      for (Feature feature : FEATURES) {
-                          feature.tick(client);
-                      }
-                  });
-              }
-
-              private static void add(Feature feature) {
-                  feature.registerKey();
-                  FEATURES.add(feature);
+                  int x = 4;
+                  int y = 4;
+                  context.fill(x - 2, y - 2, x + 120, y + 26, 0x80000000);
+                  context.drawText(client.textRenderer, "BrimVisual", x, y, 0x55FF55, true);
+                  context.drawText(client.textRenderer, "Right Shift - menu", x, y + 12, 0xFFFFFF, true);
               }
           }
           EOF
@@ -158,7 +79,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Fix: switch to Yarn mappings and update key files"
+          git diff --cached --quiet || git commit -m "Remove template mixins, rewrite HudOverlay"
           git push origin main
 
       - name: Build

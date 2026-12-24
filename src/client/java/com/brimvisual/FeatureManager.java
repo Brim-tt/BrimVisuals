@@ -17,7 +17,8 @@ public class FeatureManager {
         add(new Fullbright());
 
         HudElementRegistry.attachElementBefore(
-                VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"), HudOverlay::render);
+                VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
+                (g, tracker) -> HudOverlay.render(g));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             for (Feature feature : FEATURES) {

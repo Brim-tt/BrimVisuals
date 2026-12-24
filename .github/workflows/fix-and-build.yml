@@ -1,0 +1,159 @@
+name: Fix and Build
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  fix-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Switch mappings to Yarn
+        run: |
+          sed -i 's|^\s*mappings .*|    mappings "net.fabricmc:yarn:1.21.11+build.4:v2"|' build.gradle
+          echo "Строка mappings теперь:"
+          grep mappings build.gradle
+
+      - name: Write Java files
+        run: |
+          cat > src/client/java/com/brimvisual/Zoom.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.option.SimpleOption;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class Zoom extends Feature {
+              private KeyBinding key;
+              private boolean zooming = false;
+              private int baseFov = 70;
+
+              public Zoom() {
+                  super("Zoom");
+              }
+
+              @Override
+              public void registerKey() {
+                  key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (client.player == null) {
+                      return;
+                  }
+                  SimpleOption<Integer> fov = client.options.getFov();
+                  boolean pressed = key.isPressed();
+
+                  if (pressed && !zooming) {
+                      baseFov = fov.getValue();
+                      zooming = true;
+                  } else if (!pressed && zooming) {
+                      zooming = false;
+                      fov.setValue(baseFov);
+                  }
+
+                  if (zooming) {
+                      fov.setValue(Math.max(5, baseFov / 4));
+                  }
+              }
+          }
+          EOF
+          cat > src/client/java/com/brimvisual/BrimVisualClient.java << 'EOF'
+          package com.brimvisual;
+
+          import com.brimvisual.gui.ClickGuiScreen;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class BrimVisualClient implements ClientModInitializer {
+              public static final KeyBinding MENU_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                      "key.brimvisual.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.MISC));
+
+              @Override
+              public void onInitializeClient() {
+                  FeatureManager.register();
+                  TitleScreenButtons.register();
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      while (MENU_KEY.wasPressed()) {
+                          client.setScreen(new ClickGuiScreen());
+                      }
+                  });
+              }
+          }
+          EOF
+          cat > src/client/java/com/brimvisual/FeatureManager.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+          import net.minecraft.util.Identifier;
+
+          import java.util.ArrayList;
+          import java.util.List;
+
+          public class FeatureManager {
+              public static final List<Feature> FEATURES = new ArrayList<>();
+
+              public static void register() {
+                  add(new AutoSprint());
+                  add(new Zoom());
+                  add(new Fullbright());
+
+                  HudElementRegistry.attachElementBefore(
+                          VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
+                          (g, tracker) -> HudOverlay.render(g));
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      for (Feature feature : FEATURES) {
+                          feature.tick(client);
+                      }
+                  });
+              }
+
+              private static void add(Feature feature) {
+                  feature.registerKey();
+                  FEATURES.add(feature);
+              }
+          }
+          EOF
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Commit fixes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Fix: switch to Yarn mappings and update key files"
+          git push origin main
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrimVisual-jar
+          path: build/libs/*.jar

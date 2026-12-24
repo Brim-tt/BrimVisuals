@@ -8,6 +8,7 @@ import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public class FeatureManager {
     public static final List<Feature> FEATURES = new ArrayList<>();
@@ -26,6 +27,14 @@ public class FeatureManager {
         CustomCrosshair crosshair = new CustomCrosshair();
         crosshair.load();
         add(crosshair);
+
+        Map<String, Boolean> states = FeatureConfig.load();
+        for (Feature feature : FEATURES) {
+            Boolean state = states.get(feature.getName());
+            if (state != null && state) {
+                feature.setEnabled(true);
+            }
+        }
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
@@ -47,6 +56,10 @@ public class FeatureManager {
                 feature.tick(client);
             }
         });
+    }
+
+    public static void saveStates() {
+        FeatureConfig.save(FEATURES);
     }
 
     private static void add(Feature feature) {

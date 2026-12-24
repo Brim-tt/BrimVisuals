@@ -88,8 +88,7 @@ public class CustomCrosshair extends Feature {
             }
             obj.addProperty("pixels", sb.toString());
             Files.writeString(path, obj.toString());
-        } catch (Exception e) {
-            OptionsUtil.LOGGER.error("BrimVisual: не удалось сохранить прицел", e);
+        } catch (Exception ignored) {
         }
     }
 
@@ -105,8 +104,7 @@ public class CustomCrosshair extends Feature {
             for (int i = 0; i < pixels.length && i < parts.length; i++) {
                 pixels[i] = Integer.parseInt(parts[i].trim());
             }
-        } catch (Exception e) {
-            OptionsUtil.LOGGER.error("BrimVisual: не удалось загрузить прицел, оставляю стандартный", e);
+        } catch (Exception ignored) {
         }
     }
 }

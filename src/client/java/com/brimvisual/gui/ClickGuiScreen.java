@@ -1,6 +1,7 @@
 package com.brimvisual.gui;
 
 import com.brimvisual.Feature;
+import com.brimvisual.FeatureConfig;
 import com.brimvisual.FeatureManager;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -29,6 +30,7 @@ public class ClickGuiScreen extends Screen {
                 feature.setEnabled(!feature.isEnabled());
                 feature.onToggle(this.client);
                 b.setMessage(Text.literal(label(feature)));
+                FeatureConfig.save(FeatureManager.FEATURES);
             }).dimensions(panelX + 10, y + 30, PANEL_W - 20, 20).build();
             addDrawableChild(button);
             y += 26;

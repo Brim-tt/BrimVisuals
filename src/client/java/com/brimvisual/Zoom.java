@@ -51,6 +51,10 @@ public class Zoom extends Feature {
             applySensitivity(client, savedSensitivity * SENS_MULTIPLIER);
         }
 
+        if (!pressed && zooming) {
+            restoreSensitivity(client);
+        }
+
         if (!zooming) {
             return;
         }
@@ -63,7 +67,6 @@ public class Zoom extends Feature {
 
         if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
             OptionsUtil.setUnchecked(fov, baseFov);
-            restoreSensitivity(client);
             zooming = false;
         }
     }

@@ -204,6 +204,10 @@ jobs:
                       applySensitivity(client, savedSensitivity * SENS_MULTIPLIER);
                   }
 
+                  if (!pressed && zooming) {
+                      restoreSensitivity(client);
+                  }
+
                   if (!zooming) {
                       return;
                   }
@@ -216,7 +220,6 @@ jobs:
 
                   if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
                       OptionsUtil.setUnchecked(fov, baseFov);
-                      restoreSensitivity(client);
                       zooming = false;
                   }
               }
@@ -545,7 +548,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Smooth zoom and reduced sensitivity while zooming"
+          git diff --cached --quiet || git commit -m "Restore sensitivity immediately on zoom release"
           git push origin main
 
       - name: Build

@@ -36,4 +36,809 @@ jobs:
       - name: Delete template mixins
         run: |
           find src -name "*Mixin*.java" -delete
-          find src
+          find src -name "*.mixins.json" -delete
+          python3 - << 'EOF'
+          import json, pathlib
+          p = pathlib.Path("src/main/resources/fabric.mod.json")
+          d = json.loads(p.read_text())
+          d.pop("mixins", None)
+          p.write_text(json.dumps(d, indent=2))
+          print("OK")
+          EOF
+
+      - name: Write Java files
+        run: |
+          cat > src/client/java/com/brimvisual/OptionsUtil.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.option.SimpleOption;
+
+          import java.lang.reflect.Field;
+
+          public class OptionsUtil {
+              public static <T> void setUnchecked(SimpleOption<T> option, T value) {
+                  try {
+                      Field field = SimpleOption.class.getDeclaredField("value");
+                      field.setAccessible(true);
+                      field.set(option, value);
+                  } catch (Throwable e) {
+                      option.setValue(value);
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Feature.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+
+          public abstract class Feature {
+              private final String name;
+              private boolean enabled = false;
+
+              public Feature(String name) {
+                  this.name = name;
+              }
+
+              public String getName() {
+                  return name;
+              }
+
+              public boolean isEnabled() {
+                  return enabled;
+              }
+
+              public void setEnabled(boolean enabled) {
+                  this.enabled = enabled;
+              }
+
+              public void registerKey() {
+              }
+
+              public void onToggle(MinecraftClient client) {
+              }
+
+              public void tick(MinecraftClient client) {
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/FeatureConfig.java << 'EOF'
+          package com.brimvisual;
+
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.fabricmc.loader.api.FabricLoader;
+
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.HashMap;
+          import java.util.List;
+          import java.util.Map;
+
+          public class FeatureConfig {
+              private static Path path() {
+                  return FabricLoader.getInstance().getConfigDir().resolve("brimvisual_features.json");
+              }
+
+              public static void save(List<Feature> features) {
+                  try {
+                      JsonObject obj = new JsonObject();
+                      for (Feature feature : features) {
+                          obj.addProperty(feature.getName(), feature.isEnabled());
+                      }
+                      Files.writeString(path(), obj.toString());
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static Map<String, Boolean> load() {
+                  Map<String, Boolean> states = new HashMap<>();
+                  try {
+                      Path p = path();
+                      if (!Files.exists(p)) {
+                          return states;
+                      }
+                      JsonObject obj = JsonParser.parseString(Files.readString(p)).getAsJsonObject();
+                      for (String key : obj.keySet()) {
+                          states.put(key, obj.get(key).getAsBoolean());
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return states;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/AutoSprint.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+
+          public class AutoSprint extends Feature {
+              public AutoSprint() {
+                  super("Auto Sprint");
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (!isEnabled() || client.player == null) {
+                      return;
+                  }
+                  if (client.options.forwardKey.isPressed()) {
+                      client.player.setSprinting(true);
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Zoom.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.option.SimpleOption;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class Zoom extends Feature {
+              private static final double ZOOM_FACTOR = 5.0;
+              private static final double SMOOTHING = 0.08;
+              private static final double SENS_MULTIPLIER = 0.3;
+
+              private KeyBinding key;
+              private boolean zooming = false;
+              private int baseFov = 70;
+              private double currentFov;
+              private Double savedSensitivity = null;
+
+              public Zoom() {
+                  super("Zoom");
+              }
+
+              @Override
+              public void registerKey() {
+                  key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                          "key.brimvisual.zoom", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, KeyBinding.Category.MISC));
+              }
+
+              public boolean isZooming() {
+                  return zooming;
+              }
+
+              public void onFrame(MinecraftClient client) {
+                  if (client.player == null) {
+                      if (zooming) {
+                          forceStop(client);
+                      }
+                      return;
+                  }
+
+                  boolean pressed = key.isPressed();
+
+                  if (pressed && !zooming) {
+                      baseFov = client.options.getFov().getValue();
+                      currentFov = baseFov;
+                      zooming = true;
+                      savedSensitivity = client.options.getMouseSensitivity().getValue();
+                      applySensitivity(client, savedSensitivity * SENS_MULTIPLIER);
+                  }
+
+                  if (!pressed && zooming) {
+                      restoreSensitivity(client);
+                  }
+
+                  if (!zooming) {
+                      return;
+                  }
+
+                  double target = pressed ? Math.max(8, baseFov / ZOOM_FACTOR) : baseFov;
+                  currentFov += (target - currentFov) * SMOOTHING;
+
+                  SimpleOption<Integer> fov = client.options.getFov();
+                  OptionsUtil.setUnchecked(fov, (int) Math.round(currentFov));
+
+                  if (!pressed && Math.abs(currentFov - baseFov) < 0.6) {
+                      OptionsUtil.setUnchecked(fov, baseFov);
+                      zooming = false;
+                  }
+              }
+
+              private void forceStop(MinecraftClient client) {
+                  restoreSensitivity(client);
+                  if (baseFov > 0) {
+                      OptionsUtil.setUnchecked(client.options.getFov(), baseFov);
+                  }
+                  zooming = false;
+              }
+
+              private void applySensitivity(MinecraftClient client, double value) {
+                  if (value < 0.0) {
+                      value = 0.0;
+                  }
+                  if (value > 1.0) {
+                      value = 1.0;
+                  }
+                  OptionsUtil.setUnchecked(client.options.getMouseSensitivity(), value);
+              }
+
+              private void restoreSensitivity(MinecraftClient client) {
+                  if (savedSensitivity != null) {
+                      applySensitivity(client, savedSensitivity);
+                      savedSensitivity = null;
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/Fullbright.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+
+          public class Fullbright extends Feature {
+              private double previousGamma = -1.0;
+              private boolean applied = false;
+
+              public Fullbright() {
+                  super("Fullbright");
+              }
+
+              private void applyIfEnabled(MinecraftClient client) {
+                  if (client == null || client.options == null) {
+                      return;
+                  }
+                  if (isEnabled() && !applied) {
+                      previousGamma = client.options.getGamma().getValue();
+                      OptionsUtil.setUnchecked(client.options.getGamma(), 16.0);
+                      applied = true;
+                  } else if (!isEnabled() && applied) {
+                      OptionsUtil.setUnchecked(client.options.getGamma(),
+                              previousGamma > 0 ? previousGamma : 1.0);
+                      applied = false;
+                  }
+              }
+
+              @Override
+              public void onToggle(MinecraftClient client) {
+                  applyIfEnabled(client);
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  applyIfEnabled(client);
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/HudInfo.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.network.PlayerListEntry;
+
+          public class HudInfo extends Feature {
+              private double lastX;
+              private double lastY;
+              private double lastZ;
+              private boolean hasPrev = false;
+              private double speed = 0.0;
+
+              public HudInfo() {
+                  super("HUD Info");
+              }
+
+              @Override
+              public void tick(MinecraftClient client) {
+                  if (!isEnabled() || client.player == null) {
+                      hasPrev = false;
+                      return;
+                  }
+                  double x = client.player.getX();
+                  double y = client.player.getY();
+                  double z = client.player.getZ();
+                  if (hasPrev) {
+                      double dx = x - lastX;
+                      double dy = y - lastY;
+                      double dz = z - lastZ;
+                      speed = Math.sqrt(dx * dx + dy * dy + dz * dz) * 20.0;
+                  }
+                  lastX = x;
+                  lastY = y;
+                  lastZ = z;
+                  hasPrev = true;
+              }
+
+              public int render(DrawContext context, MinecraftClient client, int x, int y) {
+                  int color = 0xDDDDDD;
+                  context.drawText(client.textRenderer, "FPS: " + client.getCurrentFps(), x, y, color, true);
+                  context.drawText(client.textRenderer, "XYZ: " + (int) client.player.getX() + " / "
+                          + (int) client.player.getY() + " / " + (int) client.player.getZ(), x, y + 12, color, true);
+
+                  int ping = 0;
+                  try {
+                      PlayerListEntry entry = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+                      if (entry != null) {
+                          ping = entry.getLatency();
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  context.drawText(client.textRenderer, "Ping: " + ping + " ms", x, y + 24, color, true);
+                  context.drawText(client.textRenderer, String.format("Speed: %.1f b/s", speed), x, y + 36, color, true);
+                  return y + 48;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/CustomCrosshair.java << 'EOF'
+          package com.brimvisual;
+
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.fabricmc.loader.api.FabricLoader;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.gui.DrawContext;
+
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Arrays;
+
+          public class CustomCrosshair extends Feature {
+              public static final int GRID = 9;
+              public static final int[] PALETTE = {
+                      0xFFFFFF, 0x55FF55, 0xFF5555, 0xFFFF55,
+                      0x55FFFF, 0xFF55FF, 0xFFAA00, 0xAAAAAA
+              };
+
+              public final int[] pixels = new int[GRID * GRID];
+              public int selectedColor = 0x55FF55;
+
+              public CustomCrosshair() {
+                  super("Custom Crosshair");
+                  loadDefault();
+              }
+
+              public void loadDefault() {
+                  Arrays.fill(pixels, 0);
+                  for (int i = 0; i < GRID; i++) {
+                      pixels[4 * GRID + i] = 0x55FF55;
+                      pixels[i * GRID + 4] = 0x55FF55;
+                  }
+              }
+
+              public void togglePixel(int index) {
+                  pixels[index] = (pixels[index] == selectedColor) ? 0 : selectedColor;
+                  save();
+              }
+
+              public void selectColor(int color) {
+                  selectedColor = color;
+                  save();
+              }
+
+              public void clear() {
+                  Arrays.fill(pixels, 0);
+                  save();
+              }
+
+              private int pixelSize(MinecraftClient client) {
+                  double scale = client.getWindow().getScaleFactor();
+                  if (scale >= 3.5) {
+                      return 2;
+                  }
+                  return 1;
+              }
+
+              public void renderCentered(DrawContext context, MinecraftClient client) {
+                  int cx = client.getWindow().getScaledWidth() / 2;
+                  int cy = client.getWindow().getScaledHeight() / 2;
+                  int size = pixelSize(client);
+                  int half = GRID * size / 2;
+                  for (int j = 0; j < GRID; j++) {
+                      for (int i = 0; i < GRID; i++) {
+                          int color = pixels[j * GRID + i];
+                          if (color == 0) {
+                              continue;
+                          }
+                          int x = cx - half + i * size;
+                          int y = cy - half + j * size;
+                          context.fill(x, y, x + size, y + size, 0xFF000000 | color);
+                      }
+                  }
+              }
+
+              public void save() {
+                  try {
+                      Path path = FabricLoader.getInstance().getConfigDir().resolve("brimvisual_crosshair.json");
+                      JsonObject obj = new JsonObject();
+                      obj.addProperty("color", selectedColor);
+                      StringBuilder sb = new StringBuilder();
+                      for (int i = 0; i < pixels.length; i++) {
+                          if (i > 0) {
+                              sb.append(',');
+                          }
+                          sb.append(pixels[i]);
+                      }
+                      obj.addProperty("pixels", sb.toString());
+                      Files.writeString(path, obj.toString());
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public void load() {
+                  try {
+                      Path path = FabricLoader.getInstance().getConfigDir().resolve("brimvisual_crosshair.json");
+                      if (!Files.exists(path)) {
+                          return;
+                      }
+                      JsonObject obj = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                      selectedColor = obj.get("color").getAsInt();
+                      String[] parts = obj.get("pixels").getAsString().split(",");
+                      for (int i = 0; i < pixels.length && i < parts.length; i++) {
+                          pixels[i] = Integer.parseInt(parts[i].trim());
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/HudOverlay.java << 'EOF'
+          package com.brimvisual;
+
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.gui.DrawContext;
+
+          public class HudOverlay {
+              public static void render(DrawContext context) {
+                  MinecraftClient client = MinecraftClient.getInstance();
+
+                  if (FeatureManager.ZOOM != null) {
+                      FeatureManager.ZOOM.onFrame(client);
+                  }
+
+                  if (client.player == null) {
+                      return;
+                  }
+
+                  int x = 4;
+                  int y = 4;
+                  context.fill(x - 2, y - 2, x + 140, y + 38, 0x80000000);
+                  context.drawText(client.textRenderer, "BrimVisual", x, y, 0x55FF55, true);
+                  context.drawText(client.textRenderer, "Right Shift - menu", x, y + 12, 0xFFFFFF, true);
+
+                  if (FeatureManager.ZOOM != null && FeatureManager.ZOOM.isZooming()) {
+                      context.drawText(client.textRenderer, "ZOOM: ВКЛ", x, y + 24, 0x55FF55, true);
+                  }
+
+                  if (FeatureManager.HUD_INFO != null && FeatureManager.HUD_INFO.isEnabled()) {
+                      FeatureManager.HUD_INFO.render(context, client, x, y + 42);
+                  }
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/FeatureManager.java << 'EOF'
+          package com.brimvisual;
+
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+          import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.util.Identifier;
+
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.Map;
+
+          public class FeatureManager {
+              public static final List<Feature> FEATURES = new ArrayList<>();
+              public static HudInfo HUD_INFO;
+              public static CustomCrosshair CROSSHAIR;
+              public static Zoom ZOOM;
+
+              public static void register() {
+                  add(new AutoSprint());
+                  Zoom zoom = new Zoom();
+                  add(zoom);
+                  ZOOM = zoom;
+                  add(new Fullbright());
+                  add(new HudInfo());
+
+                  CustomCrosshair crosshair = new CustomCrosshair();
+                  crosshair.load();
+                  add(crosshair);
+
+                  Map<String, Boolean> states = FeatureConfig.load();
+                  for (Feature feature : FEATURES) {
+                      Boolean state = states.get(feature.getName());
+                      if (state != null && state) {
+                          feature.setEnabled(true);
+                      }
+                  }
+
+                  HudElementRegistry.attachElementBefore(
+                          VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
+                          (g, tracker) -> HudOverlay.render(g));
+
+                  HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, prev -> (context, tick) -> {
+                      if (CROSSHAIR != null && CROSSHAIR.isEnabled()) {
+                          CROSSHAIR.renderCentered(context, MinecraftClient.getInstance());
+                      } else {
+                          prev.render(context, tick);
+                      }
+                  });
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      for (Feature feature : FEATURES) {
+                          if (feature == ZOOM) {
+                              continue;
+                          }
+                          feature.tick(client);
+                      }
+                  });
+              }
+
+              public static void saveStates() {
+                  FeatureConfig.save(FEATURES);
+              }
+
+              private static void add(Feature feature) {
+                  feature.registerKey();
+                  FEATURES.add(feature);
+                  if (feature instanceof HudInfo hudInfo) {
+                      HUD_INFO = hudInfo;
+                  }
+                  if (feature instanceof CustomCrosshair crosshair) {
+                      CROSSHAIR = crosshair;
+                  }
+              }
+          }
+          EOF
+
+          mkdir -p src/client/java/com/brimvisual/gui
+
+          cat > src/client/java/com/brimvisual/gui/ClickGuiScreen.java << 'EOF'
+          package com.brimvisual.gui;
+
+          import com.brimvisual.Feature;
+          import com.brimvisual.FeatureConfig;
+          import com.brimvisual.FeatureManager;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.client.gui.widget.ButtonWidget;
+          import net.minecraft.text.Text;
+
+          public class ClickGuiScreen extends Screen {
+              private static final int PANEL_W = 200;
+
+              public ClickGuiScreen() {
+                  super(Text.literal("BrimVisual"));
+              }
+
+              private String label(Feature feature) {
+                  return feature.getName() + ": " + (feature.isEnabled() ? "ВКЛ" : "ВЫКЛ");
+              }
+
+              @Override
+              protected void init() {
+                  boolean hasEditor = FeatureManager.CROSSHAIR != null;
+                  int panelX = this.width / 2 - PANEL_W / 2;
+                  int y = this.height / 2 - 100;
+
+                  for (Feature feature : FeatureManager.FEATURES) {
+                      ButtonWidget button = ButtonWidget.builder(Text.literal(label(feature)), b -> {
+                          feature.setEnabled(!feature.isEnabled());
+                          feature.onToggle(this.client);
+                          b.setMessage(Text.literal(label(feature)));
+                          FeatureConfig.save(FeatureManager.FEATURES);
+                      }).dimensions(panelX + 10, y + 30, PANEL_W - 20, 20).build();
+                      addDrawableChild(button);
+                      y += 26;
+                  }
+
+                  if (hasEditor) {
+                      addDrawableChild(ButtonWidget.builder(Text.literal("Редактор прицела"), b ->
+                              this.client.setScreen(new CrosshairEditorScreen(FeatureManager.CROSSHAIR)))
+                              .dimensions(panelX + 10, y + 36, PANEL_W - 20, 20).build());
+                      y += 26;
+                  }
+
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть"), b -> close())
+                          .dimensions(panelX + 10, y + 38, PANEL_W - 20, 20).build());
+              }
+
+              @Override
+              public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                  int panelX = this.width / 2 - PANEL_W / 2;
+                  int panelY = this.height / 2 - 110;
+                  int panelH = 130 + FeatureManager.FEATURES.size() * 26
+                          + (FeatureManager.CROSSHAIR != null ? 26 : 0);
+
+                  context.fill(0, 0, this.width, this.height, 0x90000000);
+                  context.fill(panelX, panelY, panelX + PANEL_W, panelY + panelH, 0xE0101018);
+                  context.fill(panelX, panelY, panelX + PANEL_W, panelY + 1, 0xFF55FF55);
+                  context.drawCenteredTextWithShadow(this.textRenderer, "BrimVisual", panelX + PANEL_W / 2, panelY + 10, 0x55FF55);
+
+                  super.render(context, mouseX, mouseY, delta);
+              }
+
+              @Override
+              public boolean shouldPause() {
+                  return false;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/gui/CrosshairEditorScreen.java << 'EOF'
+          package com.brimvisual.gui;
+
+          import com.brimvisual.CustomCrosshair;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.client.gui.widget.ButtonWidget;
+          import net.minecraft.text.Text;
+
+          public class CrosshairEditorScreen extends Screen {
+              private static final int CELL = 16;
+              private final CustomCrosshair crosshair;
+              private int gridX;
+              private int gridY;
+
+              public CrosshairEditorScreen(CustomCrosshair crosshair) {
+                  super(Text.literal("Редактор прицела"));
+                  this.crosshair = crosshair;
+              }
+
+              @Override
+              protected void init() {
+                  int gridSize = CustomCrosshair.GRID * CELL;
+                  gridX = this.width / 2 - gridSize / 2;
+                  gridY = 40;
+
+                  for (int j = 0; j < CustomCrosshair.GRID; j++) {
+                      for (int i = 0; i < CustomCrosshair.GRID; i++) {
+                          final int index = j * CustomCrosshair.GRID + i;
+                          addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.togglePixel(index))
+                                  .dimensions(gridX + i * CELL, gridY + j * CELL, CELL, CELL).build());
+                      }
+                  }
+
+                  int paletteY = gridY + gridSize + 22;
+                  int paletteTotal = CustomCrosshair.PALETTE.length * 20;
+                  int paletteX = this.width / 2 - paletteTotal / 2;
+                  for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
+                      final int color = CustomCrosshair.PALETTE[i];
+                      addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectColor(color))
+                              .dimensions(paletteX + i * 20, paletteY, 18, 18).build());
+                  }
+
+                  int buttonsY = paletteY + 28;
+                  int half = this.width / 2;
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Очистить"), b -> crosshair.clear())
+                          .dimensions(half - 105, buttonsY, 100, 20).build());
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Назад в меню"), b -> backToMenu())
+                          .dimensions(half + 5, buttonsY, 100, 20).build());
+              }
+
+              private void backToMenu() {
+                  crosshair.save();
+                  if (this.client != null) {
+                      this.client.setScreen(new ClickGuiScreen());
+                  }
+              }
+
+              @Override
+              public void close() {
+                  crosshair.save();
+                  super.close();
+              }
+
+              @Override
+              public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                  context.fill(0, 0, this.width, this.height, 0xC0101018);
+
+                  context.drawCenteredTextWithShadow(this.textRenderer, "Редактор прицела", this.width / 2, 14, 0x55FF55);
+                  context.drawText(this.textRenderer, "Клик по клетке - закрасить, повторный - стереть",
+                          gridX - 4, gridY - 12, 0xAAAAAA, true);
+
+                  super.render(context, mouseX, mouseY, delta);
+
+                  for (int j = 0; j < CustomCrosshair.GRID; j++) {
+                      for (int i = 0; i < CustomCrosshair.GRID; i++) {
+                          int color = crosshair.pixels[j * CustomCrosshair.GRID + i];
+                          int x = gridX + i * CELL;
+                          int y = gridY + j * CELL;
+                          context.fill(x, y, x + CELL, y + CELL,
+                                  color == 0 ? 0xFF14141C : 0xFF000000 | color);
+                          int border = 0xFF2A2A34;
+                          context.fill(x, y, x + CELL, y + 1, border);
+                          context.fill(x, y + CELL - 1, x + CELL, y + CELL, border);
+                          context.fill(x, y, x + 1, y + CELL, border);
+                          context.fill(x + CELL - 1, y, x + CELL, y + CELL, border);
+                      }
+                  }
+
+                  int gridSize = CustomCrosshair.GRID * CELL;
+                  int paletteY = gridY + gridSize + 22;
+                  int paletteTotal = CustomCrosshair.PALETTE.length * 20;
+                  int paletteX = this.width / 2 - paletteTotal / 2;
+
+                  for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
+                      int color = CustomCrosshair.PALETTE[i];
+                      int x = paletteX + i * 20;
+                      context.fill(x, paletteY, x + 18, paletteY + 18, 0xFF000000 | color);
+                      if (color == crosshair.selectedColor) {
+                          context.fill(x, paletteY, x + 18, paletteY + 2, 0xFFFFFFFF);
+                          context.fill(x, paletteY + 16, x + 18, paletteY + 18, 0xFFFFFFFF);
+                          context.fill(x, paletteY, x + 2, paletteY + 18, 0xFFFFFFFF);
+                          context.fill(x + 16, paletteY, x + 18, paletteY + 18, 0xFFFFFFFF);
+                      }
+                  }
+
+                  context.drawText(this.textRenderer, "Цвет", paletteX, paletteY - 12, 0xAAAAAA, true);
+              }
+
+              @Override
+              public boolean shouldPause() {
+                  return false;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/BrimVisualClient.java << 'EOF'
+          package com.brimvisual;
+
+          import com.brimvisual.gui.ClickGuiScreen;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+          import net.minecraft.client.option.KeyBinding;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+
+          public class BrimVisualClient implements ClientModInitializer {
+              public static final KeyBinding MENU_KEY = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                      "key.brimvisual.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.MISC));
+
+              @Override
+              public void onInitializeClient() {
+                  FeatureManager.register();
+                  TitleScreenButtons.register();
+
+                  ClientTickEvents.END_CLIENT_TICK.register(client -> {
+                      while (MENU_KEY.wasPressed()) {
+                          client.setScreen(new ClickGuiScreen());
+                      }
+                  });
+              }
+          }
+          EOF
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Commit fixes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "Persist feature states between launches"
+          git push origin main
+
+      - name: Build
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrimVisual-jar
+          path: build/libs/*.jar

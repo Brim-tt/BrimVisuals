@@ -52,41 +52,17 @@ jobs:
           package com.brimvisual;
 
           import net.minecraft.client.option.SimpleOption;
-          import org.slf4j.Logger;
-          import org.slf4j.LoggerFactory;
 
           import java.lang.reflect.Field;
-          import java.lang.reflect.Modifier;
 
           public class OptionsUtil {
-              public static final Logger LOGGER = LoggerFactory.getLogger("brimvisual");
-
-              public static <T> boolean setUnchecked(SimpleOption<T> option, T value) {
+              public static <T> void setUnchecked(SimpleOption<T> option, T value) {
                   try {
                       Field field = SimpleOption.class.getDeclaredField("value");
                       field.setAccessible(true);
                       field.set(option, value);
-                      return true;
-                  } catch (Throwable direct) {
-                      try {
-                          for (Field field : SimpleOption.class.getDeclaredFields()) {
-                              int mods = field.getModifiers();
-                              if (Modifier.isStatic(mods) || Modifier.isFinal(mods)) {
-                                  continue;
-                              }
-                              if (field.getType() == Object.class || field.getType().isInstance(value)) {
-                                  field.setAccessible(true);
-                                  field.set(option, value);
-                                  return true;
-                              }
-                          }
-                      } catch (Throwable ignored) {
-                      }
-                      try {
-                          option.setValue(value);
-                      } catch (Throwable ignored) {
-                      }
-                      return false;
+                  } catch (Throwable e) {
+                      option.setValue(value);
                   }
               }
           }
@@ -162,7 +138,7 @@ jobs:
 
           public class Zoom extends Feature {
               private static final double ZOOM_FACTOR = 5.0;
-              private static final double SMOOTHING = 0.22;
+              private static final double SMOOTHING = 0.08;
               private static final double SENS_MULTIPLIER = 0.3;
 
               private KeyBinding key;
@@ -185,8 +161,7 @@ jobs:
                   return zooming;
               }
 
-              @Override
-              public void tick(MinecraftClient client) {
+              public void onFrame(MinecraftClient client) {
                   if (client.player == null) {
                       if (zooming) {
                           forceStop(client);
@@ -218,7 +193,7 @@ jobs:
                   SimpleOption<Integer> fov = client.options.getFov();
                   OptionsUtil.setUnchecked(fov, (int) Math.round(currentFov));
 
-                  if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
+                  if (!pressed && Math.abs(currentFov - baseFov) < 0.6) {
                       OptionsUtil.setUnchecked(fov, baseFov);
                       zooming = false;
                   }
@@ -355,7 +330,6 @@ jobs:
 
           public class CustomCrosshair extends Feature {
               public static final int GRID = 9;
-              public static final int PIXEL_SIZE = 2;
               public static final int[] PALETTE = {
                       0xFFFFFF, 0x55FF55, 0xFF5555, 0xFFFF55,
                       0x55FFFF, 0xFF55FF, 0xFFAA00, 0xAAAAAA
@@ -392,19 +366,28 @@ jobs:
                   save();
               }
 
+              private int pixelSize(MinecraftClient client) {
+                  double scale = client.getWindow().getScaleFactor();
+                  if (scale >= 3.5) {
+                      return 2;
+                  }
+                  return 1;
+              }
+
               public void renderCentered(DrawContext context, MinecraftClient client) {
                   int cx = client.getWindow().getScaledWidth() / 2;
                   int cy = client.getWindow().getScaledHeight() / 2;
-                  int half = GRID * PIXEL_SIZE / 2;
+                  int size = pixelSize(client);
+                  int half = GRID * size / 2;
                   for (int j = 0; j < GRID; j++) {
                       for (int i = 0; i < GRID; i++) {
                           int color = pixels[j * GRID + i];
                           if (color == 0) {
                               continue;
                           }
-                          int x = cx - half + i * PIXEL_SIZE;
-                          int y = cy - half + j * PIXEL_SIZE;
-                          context.fill(x, y, x + PIXEL_SIZE, y + PIXEL_SIZE, 0xFF000000 | color);
+                          int x = cx - half + i * size;
+                          int y = cy - half + j * size;
+                          context.fill(x, y, x + size, y + size, 0xFF000000 | color);
                       }
                   }
               }
@@ -456,9 +439,15 @@ jobs:
           public class HudOverlay {
               public static void render(DrawContext context) {
                   MinecraftClient client = MinecraftClient.getInstance();
+
+                  if (FeatureManager.ZOOM != null) {
+                      FeatureManager.ZOOM.onFrame(client);
+                  }
+
                   if (client.player == null) {
                       return;
                   }
+
                   int x = 4;
                   int y = 4;
                   context.fill(x - 2, y - 2, x + 140, y + 38, 0x80000000);
@@ -496,7 +485,9 @@ jobs:
 
               public static void register() {
                   add(new AutoSprint());
-                  add(new Zoom());
+                  Zoom zoom = new Zoom();
+                  add(zoom);
+                  ZOOM = zoom;
                   add(new Fullbright());
                   add(new HudInfo());
 
@@ -518,6 +509,9 @@ jobs:
 
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
                       for (Feature feature : FEATURES) {
+                          if (feature == ZOOM) {
+                              continue;
+                          }
                           feature.tick(client);
                       }
                   });
@@ -526,9 +520,6 @@ jobs:
               private static void add(Feature feature) {
                   feature.registerKey();
                   FEATURES.add(feature);
-                  if (feature instanceof Zoom zoom) {
-                      ZOOM = zoom;
-                  }
                   if (feature instanceof HudInfo hudInfo) {
                       HUD_INFO = hudInfo;
                   }
@@ -767,7 +758,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Autosave crosshair editor, instant apply"
+          git diff --cached --quiet || git commit -m "Per-frame zoom smoothing"
           git push origin main
 
       - name: Build

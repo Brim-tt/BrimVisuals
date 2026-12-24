@@ -6,7 +6,7 @@ public abstract class Feature {
     private final String name;
     private boolean enabled = false;
 
-    protected Feature(String name) {
+    public Feature(String name) {
         this.name = name;
     }
 
@@ -18,11 +18,14 @@ public abstract class Feature {
         return enabled;
     }
 
-    public void toggle() {
-        enabled = !enabled;
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
     public void registerKey() {
+    }
+
+    public void onToggle(MinecraftClient client) {
     }
 
     public void tick(MinecraftClient client) {

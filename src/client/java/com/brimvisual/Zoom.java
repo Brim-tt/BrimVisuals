@@ -10,7 +10,7 @@ import org.lwjgl.glfw.GLFW;
 public class Zoom extends Feature {
     private KeyBinding key;
     private boolean zooming = false;
-    private int baseFov = 70;
+    private Integer baseFov = null;
 
     public Zoom() {
         super("Zoom");
@@ -25,6 +25,10 @@ public class Zoom extends Feature {
     @Override
     public void tick(MinecraftClient client) {
         if (client.player == null) {
+            if (zooming) {
+                restore(client);
+                zooming = false;
+            }
             return;
         }
         SimpleOption<Integer> fov = client.options.getFov();
@@ -33,13 +37,17 @@ public class Zoom extends Feature {
         if (pressed && !zooming) {
             baseFov = fov.getValue();
             zooming = true;
+            OptionsUtil.setUnchecked(fov, Math.max(8, baseFov / 5));
         } else if (!pressed && zooming) {
+            restore(client);
             zooming = false;
-            fov.setValue(baseFov);
         }
+    }
 
-        if (zooming) {
-            fov.setValue(Math.max(5, baseFov / 4));
+    private void restore(MinecraftClient client) {
+        if (baseFov != null) {
+            OptionsUtil.setUnchecked(client.options.getFov(), baseFov);
+            baseFov = null;
         }
     }
 }

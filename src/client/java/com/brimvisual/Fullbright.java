@@ -1,26 +1,26 @@
 package com.brimvisual;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.SimpleOption;
 
 public class Fullbright extends Feature {
-    private Double baseGamma = null;
+    private double previousGamma = -1.0;
 
     public Fullbright() {
         super("Fullbright");
     }
 
     @Override
-    public void toggle() {
-        super.toggle();
-        MinecraftClient client = MinecraftClient.getInstance();
+    public void onToggle(MinecraftClient client) {
         if (client == null || client.options == null) {
             return;
         }
+        SimpleOption<Double> gamma = client.options.getGamma();
         if (isEnabled()) {
-            baseGamma = client.options.getGamma().getValue();
-            client.options.getGamma().setValue(15.0);
-        } else if (baseGamma != null) {
-            client.options.getGamma().setValue(baseGamma);
+            previousGamma = gamma.getValue();
+            OptionsUtil.setUnchecked(gamma, 16.0);
+        } else {
+            OptionsUtil.setUnchecked(gamma, previousGamma > 0 ? previousGamma : 1.0);
         }
     }
 }

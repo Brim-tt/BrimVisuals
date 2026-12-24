@@ -1,7 +1,6 @@
 package com.brimvisual;
 
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
 
 public class AutoSprint extends Feature {
     public AutoSprint() {
@@ -10,12 +9,11 @@ public class AutoSprint extends Feature {
 
     @Override
     public void tick(MinecraftClient client) {
-        if (!isEnabled()) {
+        if (!isEnabled() || client.player == null) {
             return;
         }
-        ClientPlayerEntity player = client.player;
-        if (player != null && client.options.forwardKey.isPressed()) {
-            player.setSprinting(true);
+        if (client.options.getForwardKey().isPressed()) {
+            client.player.setSprinting(true);
         }
     }
 }

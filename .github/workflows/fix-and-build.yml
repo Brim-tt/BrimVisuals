@@ -343,21 +343,101 @@ jobs:
           cat > src/client/java/com/brimvisual/CustomCrosshair.java << 'EOF'
           package com.brimvisual;
 
+          import com.google.gson.JsonObject;
+          import com.google.gson.JsonParser;
+          import net.fabricmc.loader.api.FabricLoader;
           import net.minecraft.client.MinecraftClient;
           import net.minecraft.client.gui.DrawContext;
 
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Arrays;
+
           public class CustomCrosshair extends Feature {
+              public static final int GRID = 9;
+              public static final int PIXEL_SIZE = 2;
+              public static final int[] PALETTE = {
+                      0xFFFFFF, 0x55FF55, 0xFF5555, 0xFFFF55,
+                      0x55FFFF, 0xFF55FF, 0xFFAA00, 0xAAAAAA
+              };
+
+              public final int[] pixels = new int[GRID * GRID];
+              public int selectedColor = 0x55FF55;
+
               public CustomCrosshair() {
                   super("Custom Crosshair");
+                  loadDefault();
               }
 
-              public void render(DrawContext context, MinecraftClient client) {
+              public void loadDefault() {
+                  Arrays.fill(pixels, 0);
+                  for (int i = 0; i < GRID; i++) {
+                      pixels[4 * GRID + i] = 0x55FF55;
+                      pixels[i * GRID + 4] = 0x55FF55;
+                  }
+              }
+
+              public void togglePixel(int index) {
+                  pixels[index] = (pixels[index] == selectedColor) ? 0 : selectedColor;
+              }
+
+              public void clear() {
+                  Arrays.fill(pixels, 0);
+              }
+
+              public void renderCentered(DrawContext context, MinecraftClient client) {
                   int cx = client.getWindow().getScaledWidth() / 2;
                   int cy = client.getWindow().getScaledHeight() / 2;
-                  int size = 5;
-                  int color = 0xFF55FF55;
-                  context.fill(cx - size, cy, cx + size + 1, cy + 1, color);
-                  context.fill(cx, cy - size, cx + 1, cy + size + 1, color);
+                  int half = GRID * PIXEL_SIZE / 2;
+                  for (int j = 0; j < GRID; j++) {
+                      for (int i = 0; i < GRID; i++) {
+                          int color = pixels[j * GRID + i];
+                          if (color == 0) {
+                              continue;
+                          }
+                          int x = cx - half + i * PIXEL_SIZE;
+                          int y = cy - half + j * PIXEL_SIZE;
+                          context.fill(x, y, x + PIXEL_SIZE, y + PIXEL_SIZE, 0xFF000000 | color);
+                      }
+                  }
+              }
+
+              public void save() {
+                  try {
+                      Path path = FabricLoader.getInstance().getConfigDir().resolve("brimvisual_crosshair.json");
+                      JsonObject obj = new JsonObject();
+                      obj.addProperty("color", selectedColor);
+                      StringBuilder sb = new StringBuilder();
+                      for (int i = 0; i < pixels.length; i++) {
+                          if (i > 0) {
+                              sb.append(',');
+                          }
+                          sb.append(pixels[i]);
+                      }
+                      obj.addProperty("pixels", sb.toString());
+                      Files.writeString(path, obj.toString());
+                      OptionsUtil.LOGGER.info("BrimVisual: прицел сохранён");
+                  } catch (Exception e) {
+                      OptionsUtil.LOGGER.error("BrimVisual: не удалось сохранить прицел", e);
+                  }
+              }
+
+              public void load() {
+                  try {
+                      Path path = FabricLoader.getInstance().getConfigDir().resolve("brimvisual_crosshair.json");
+                      if (!Files.exists(path)) {
+                          return;
+                      }
+                      JsonObject obj = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                      selectedColor = obj.get("color").getAsInt();
+                      String[] parts = obj.get("pixels").getAsString().split(",");
+                      for (int i = 0; i < pixels.length && i < parts.length; i++) {
+                          pixels[i] = Integer.parseInt(parts[i].trim());
+                      }
+                      OptionsUtil.LOGGER.info("BrimVisual: прицел загружен");
+                  } catch (Exception e) {
+                      OptionsUtil.LOGGER.error("BrimVisual: не удалось загрузить прицел, оставляю стандартный", e);
+                  }
               }
           }
           EOF
@@ -384,13 +464,8 @@ jobs:
                       context.drawText(client.textRenderer, "ZOOM: ВКЛ", x, y + 24, 0x55FF55, true);
                   }
 
-                  int nextY = y + 42;
                   if (FeatureManager.HUD_INFO != null && FeatureManager.HUD_INFO.isEnabled()) {
-                      nextY = FeatureManager.HUD_INFO.render(context, client, x, nextY);
-                  }
-
-                  if (FeatureManager.CROSSHAIR != null && FeatureManager.CROSSHAIR.isEnabled()) {
-                      FeatureManager.CROSSHAIR.render(context, client);
+                      FeatureManager.HUD_INFO.render(context, client, x, y + 42);
                   }
               }
           }
@@ -402,6 +477,7 @@ jobs:
           import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
           import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
           import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+          import net.minecraft.client.MinecraftClient;
           import net.minecraft.util.Identifier;
 
           import java.util.ArrayList;
@@ -418,11 +494,22 @@ jobs:
                   add(new Zoom());
                   add(new Fullbright());
                   add(new HudInfo());
-                  add(new CustomCrosshair());
+
+                  CustomCrosshair crosshair = new CustomCrosshair();
+                  crosshair.load();
+                  add(crosshair);
 
                   HudElementRegistry.attachElementBefore(
                           VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
                           (g, tracker) -> HudOverlay.render(g));
+
+                  HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, prev -> (context, tick) -> {
+                      if (CROSSHAIR != null && CROSSHAIR.isEnabled()) {
+                          CROSSHAIR.renderCentered(context, MinecraftClient.getInstance());
+                      } else {
+                          prev.render(context, tick);
+                      }
+                  });
 
                   ClientTickEvents.END_CLIENT_TICK.register(client -> {
                       for (Feature feature : FEATURES) {
@@ -447,6 +534,8 @@ jobs:
           }
           EOF
 
+          mkdir -p src/client/java/com/brimvisual/gui
+
           cat > src/client/java/com/brimvisual/gui/ClickGuiScreen.java << 'EOF'
           package com.brimvisual.gui;
 
@@ -470,6 +559,7 @@ jobs:
 
               @Override
               protected void init() {
+                  boolean hasEditor = FeatureManager.CROSSHAIR != null;
                   int panelX = this.width / 2 - PANEL_W / 2;
                   int y = this.height / 2 - 100;
 
@@ -483,6 +573,13 @@ jobs:
                       y += 26;
                   }
 
+                  if (hasEditor) {
+                      addDrawableChild(ButtonWidget.builder(Text.literal("Редактор прицела"), b ->
+                              this.client.setScreen(new CrosshairEditorScreen(FeatureManager.CROSSHAIR)))
+                              .dimensions(panelX + 10, y + 36, PANEL_W - 20, 20).build());
+                      y += 26;
+                  }
+
                   addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть"), b -> close())
                           .dimensions(panelX + 10, y + 38, PANEL_W - 20, 20).build());
               }
@@ -491,7 +588,8 @@ jobs:
               public void render(DrawContext context, int mouseX, int mouseY, float delta) {
                   int panelX = this.width / 2 - PANEL_W / 2;
                   int panelY = this.height / 2 - 110;
-                  int panelH = 130 + FeatureManager.FEATURES.size() * 26;
+                  int panelH = 130 + FeatureManager.FEATURES.size() * 26
+                          + (FeatureManager.CROSSHAIR != null ? 26 : 0);
 
                   context.fill(0, 0, this.width, this.height, 0x90000000);
                   context.fill(panelX, panelY, panelX + PANEL_W, panelY + panelH, 0xE0101018);
@@ -499,6 +597,111 @@ jobs:
                   context.drawCenteredTextWithShadow(this.textRenderer, "BrimVisual", panelX + PANEL_W / 2, panelY + 10, 0x55FF55);
 
                   super.render(context, mouseX, mouseY, delta);
+              }
+
+              @Override
+              public boolean shouldPause() {
+                  return false;
+              }
+          }
+          EOF
+
+          cat > src/client/java/com/brimvisual/gui/CrosshairEditorScreen.java << 'EOF'
+          package com.brimvisual.gui;
+
+          import com.brimvisual.CustomCrosshair;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.client.gui.widget.ButtonWidget;
+          import net.minecraft.text.Text;
+
+          public class CrosshairEditorScreen extends Screen {
+              private static final int CELL = 16;
+              private final CustomCrosshair crosshair;
+              private int gridX;
+              private int gridY;
+
+              public CrosshairEditorScreen(CustomCrosshair crosshair) {
+                  super(Text.literal("Редактор прицела"));
+                  this.crosshair = crosshair;
+              }
+
+              @Override
+              protected void init() {
+                  int gridSize = CustomCrosshair.GRID * CELL;
+                  gridX = this.width / 2 - gridSize / 2;
+                  gridY = 40;
+
+                  for (int j = 0; j < CustomCrosshair.GRID; j++) {
+                      for (int i = 0; i < CustomCrosshair.GRID; i++) {
+                          final int index = j * CustomCrosshair.GRID + i;
+                          addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.togglePixel(index))
+                                  .dimensions(gridX + i * CELL, gridY + j * CELL, CELL, CELL).build());
+                      }
+                  }
+
+                  int paletteY = gridY + gridSize + 22;
+                  int paletteTotal = CustomCrosshair.PALETTE.length * 20;
+                  int paletteX = this.width / 2 - paletteTotal / 2;
+                  for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
+                      final int color = CustomCrosshair.PALETTE[i];
+                      addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectedColor = color)
+                              .dimensions(paletteX + i * 20, paletteY, 18, 18).build());
+                  }
+
+                  int buttonsY = paletteY + 28;
+                  int half = this.width / 2;
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Очистить"), b -> crosshair.clear())
+                          .dimensions(half - 105, buttonsY, 100, 20).build());
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить и выйти"), b -> {
+                      crosshair.save();
+                      close();
+                  }).dimensions(half + 5, buttonsY, 100, 20).build());
+              }
+
+              @Override
+              public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                  context.fill(0, 0, this.width, this.height, 0xC0101018);
+
+                  context.drawCenteredTextWithShadow(this.textRenderer, "Редактор прицела", this.width / 2, 14, 0x55FF55);
+                  context.drawText(this.textRenderer, "Клик по клетке - закрасить, повторный - стереть",
+                          gridX - 4, gridY - 12, 0xAAAAAA, true);
+
+                  super.render(context, mouseX, mouseY, delta);
+
+                  for (int j = 0; j < CustomCrosshair.GRID; j++) {
+                      for (int i = 0; i < CustomCrosshair.GRID; i++) {
+                          int color = crosshair.pixels[j * CustomCrosshair.GRID + i];
+                          int x = gridX + i * CELL;
+                          int y = gridY + j * CELL;
+                          context.fill(x, y, x + CELL, y + CELL,
+                                  color == 0 ? 0xFF14141C : 0xFF000000 | color);
+                          int border = 0xFF2A2A34;
+                          context.fill(x, y, x + CELL, y + 1, border);
+                          context.fill(x, y + CELL - 1, x + CELL, y + CELL, border);
+                          context.fill(x, y, x + 1, y + CELL, border);
+                          context.fill(x + CELL - 1, y, x + CELL, y + CELL, border);
+                      }
+                  }
+
+                  int gridSize = CustomCrosshair.GRID * CELL;
+                  int paletteY = gridY + gridSize + 22;
+                  int paletteTotal = CustomCrosshair.PALETTE.length * 20;
+                  int paletteX = this.width / 2 - paletteTotal / 2;
+
+                  for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
+                      int color = CustomCrosshair.PALETTE[i];
+                      int x = paletteX + i * 20;
+                      context.fill(x, paletteY, x + 18, paletteY + 18, 0xFF000000 | color);
+                      if (color == crosshair.selectedColor) {
+                          context.fill(x, paletteY, x + 18, paletteY + 2, 0xFFFFFFFF);
+                          context.fill(x, paletteY + 16, x + 18, paletteY + 18, 0xFFFFFFFF);
+                          context.fill(x, paletteY, x + 2, paletteY + 18, 0xFFFFFFFF);
+                          context.fill(x + 16, paletteY, x + 18, paletteY + 18, 0xFFFFFFFF);
+                      }
+                  }
+
+                  context.drawText(this.textRenderer, "Цвет", paletteX, paletteY - 12, 0xAAAAAA, true);
               }
 
               @Override
@@ -548,7 +751,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Restore sensitivity immediately on zoom release"
+          git diff --cached --quiet || git commit -m "Crosshair editor and vanilla crosshair replacement"
           git push origin main
 
       - name: Build

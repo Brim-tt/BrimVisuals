@@ -12,7 +12,6 @@ import java.util.Arrays;
 
 public class CustomCrosshair extends Feature {
     public static final int GRID = 9;
-    public static final int PIXEL_SIZE = 2;
     public static final int[] PALETTE = {
             0xFFFFFF, 0x55FF55, 0xFF5555, 0xFFFF55,
             0x55FFFF, 0xFF55FF, 0xFFAA00, 0xAAAAAA
@@ -49,19 +48,28 @@ public class CustomCrosshair extends Feature {
         save();
     }
 
+    private int pixelSize(MinecraftClient client) {
+        double scale = client.getWindow().getScaleFactor();
+        if (scale >= 3.5) {
+            return 2;
+        }
+        return 1;
+    }
+
     public void renderCentered(DrawContext context, MinecraftClient client) {
         int cx = client.getWindow().getScaledWidth() / 2;
         int cy = client.getWindow().getScaledHeight() / 2;
-        int half = GRID * PIXEL_SIZE / 2;
+        int size = pixelSize(client);
+        int half = GRID * size / 2;
         for (int j = 0; j < GRID; j++) {
             for (int i = 0; i < GRID; i++) {
                 int color = pixels[j * GRID + i];
                 if (color == 0) {
                     continue;
                 }
-                int x = cx - half + i * PIXEL_SIZE;
-                int y = cy - half + j * PIXEL_SIZE;
-                context.fill(x, y, x + PIXEL_SIZE, y + PIXEL_SIZE, 0xFF000000 | color);
+                int x = cx - half + i * size;
+                int y = cy - half + j * size;
+                context.fill(x, y, x + size, y + size, 0xFF000000 | color);
             }
         }
     }

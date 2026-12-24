@@ -6,9 +6,15 @@ import net.minecraft.client.gui.DrawContext;
 public class HudOverlay {
     public static void render(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
+
+        if (FeatureManager.ZOOM != null) {
+            FeatureManager.ZOOM.onFrame(client);
+        }
+
         if (client.player == null) {
             return;
         }
+
         int x = 4;
         int y = 4;
         context.fill(x - 2, y - 2, x + 140, y + 38, 0x80000000);

@@ -9,7 +9,7 @@ import org.lwjgl.glfw.GLFW;
 
 public class Zoom extends Feature {
     private static final double ZOOM_FACTOR = 5.0;
-    private static final double SMOOTHING = 0.22;
+    private static final double SMOOTHING = 0.08;
     private static final double SENS_MULTIPLIER = 0.3;
 
     private KeyBinding key;
@@ -32,8 +32,7 @@ public class Zoom extends Feature {
         return zooming;
     }
 
-    @Override
-    public void tick(MinecraftClient client) {
+    public void onFrame(MinecraftClient client) {
         if (client.player == null) {
             if (zooming) {
                 forceStop(client);
@@ -65,7 +64,7 @@ public class Zoom extends Feature {
         SimpleOption<Integer> fov = client.options.getFov();
         OptionsUtil.setUnchecked(fov, (int) Math.round(currentFov));
 
-        if (!pressed && Math.abs(currentFov - baseFov) < 1.0) {
+        if (!pressed && Math.abs(currentFov - baseFov) < 0.6) {
             OptionsUtil.setUnchecked(fov, baseFov);
             zooming = false;
         }

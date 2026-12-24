@@ -17,7 +17,9 @@ public class FeatureManager {
 
     public static void register() {
         add(new AutoSprint());
-        add(new Zoom());
+        Zoom zoom = new Zoom();
+        add(zoom);
+        ZOOM = zoom;
         add(new Fullbright());
         add(new HudInfo());
 
@@ -39,6 +41,9 @@ public class FeatureManager {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             for (Feature feature : FEATURES) {
+                if (feature == ZOOM) {
+                    continue;
+                }
                 feature.tick(client);
             }
         });
@@ -47,9 +52,6 @@ public class FeatureManager {
     private static void add(Feature feature) {
         feature.registerKey();
         FEATURES.add(feature);
-        if (feature instanceof Zoom zoom) {
-            ZOOM = zoom;
-        }
         if (feature instanceof HudInfo hudInfo) {
             HUD_INFO = hudInfo;
         }

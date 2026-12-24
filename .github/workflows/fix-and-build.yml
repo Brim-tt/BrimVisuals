@@ -379,10 +379,17 @@ jobs:
 
               public void togglePixel(int index) {
                   pixels[index] = (pixels[index] == selectedColor) ? 0 : selectedColor;
+                  save();
+              }
+
+              public void selectColor(int color) {
+                  selectedColor = color;
+                  save();
               }
 
               public void clear() {
                   Arrays.fill(pixels, 0);
+                  save();
               }
 
               public void renderCentered(DrawContext context, MinecraftClient client) {
@@ -416,7 +423,6 @@ jobs:
                       }
                       obj.addProperty("pixels", sb.toString());
                       Files.writeString(path, obj.toString());
-                      OptionsUtil.LOGGER.info("BrimVisual: прицел сохранён");
                   } catch (Exception e) {
                       OptionsUtil.LOGGER.error("BrimVisual: не удалось сохранить прицел", e);
                   }
@@ -434,7 +440,6 @@ jobs:
                       for (int i = 0; i < pixels.length && i < parts.length; i++) {
                           pixels[i] = Integer.parseInt(parts[i].trim());
                       }
-                      OptionsUtil.LOGGER.info("BrimVisual: прицел загружен");
                   } catch (Exception e) {
                       OptionsUtil.LOGGER.error("BrimVisual: не удалось загрузить прицел, оставляю стандартный", e);
                   }
@@ -645,7 +650,7 @@ jobs:
                   int paletteX = this.width / 2 - paletteTotal / 2;
                   for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
                       final int color = CustomCrosshair.PALETTE[i];
-                      addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectedColor = color)
+                      addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectColor(color))
                               .dimensions(paletteX + i * 20, paletteY, 18, 18).build());
                   }
 
@@ -653,10 +658,21 @@ jobs:
                   int half = this.width / 2;
                   addDrawableChild(ButtonWidget.builder(Text.literal("Очистить"), b -> crosshair.clear())
                           .dimensions(half - 105, buttonsY, 100, 20).build());
-                  addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить и выйти"), b -> {
-                      crosshair.save();
-                      close();
-                  }).dimensions(half + 5, buttonsY, 100, 20).build());
+                  addDrawableChild(ButtonWidget.builder(Text.literal("Назад в меню"), b -> backToMenu())
+                          .dimensions(half + 5, buttonsY, 100, 20).build());
+              }
+
+              private void backToMenu() {
+                  crosshair.save();
+                  if (this.client != null) {
+                      this.client.setScreen(new ClickGuiScreen());
+                  }
+              }
+
+              @Override
+              public void close() {
+                  crosshair.save();
+                  super.close();
               }
 
               @Override
@@ -751,7 +767,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --cached --quiet || git commit -m "Crosshair editor and vanilla crosshair replacement"
+          git diff --cached --quiet || git commit -m "Autosave crosshair editor, instant apply"
           git push origin main
 
       - name: Build

@@ -36,7 +36,7 @@ public class CrosshairEditorScreen extends Screen {
         int paletteX = this.width / 2 - paletteTotal / 2;
         for (int i = 0; i < CustomCrosshair.PALETTE.length; i++) {
             final int color = CustomCrosshair.PALETTE[i];
-            addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectedColor = color)
+            addDrawableChild(ButtonWidget.builder(Text.empty(), b -> crosshair.selectColor(color))
                     .dimensions(paletteX + i * 20, paletteY, 18, 18).build());
         }
 
@@ -44,10 +44,21 @@ public class CrosshairEditorScreen extends Screen {
         int half = this.width / 2;
         addDrawableChild(ButtonWidget.builder(Text.literal("Очистить"), b -> crosshair.clear())
                 .dimensions(half - 105, buttonsY, 100, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Сохранить и выйти"), b -> {
-            crosshair.save();
-            close();
-        }).dimensions(half + 5, buttonsY, 100, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Назад в меню"), b -> backToMenu())
+                .dimensions(half + 5, buttonsY, 100, 20).build());
+    }
+
+    private void backToMenu() {
+        crosshair.save();
+        if (this.client != null) {
+            this.client.setScreen(new ClickGuiScreen());
+        }
+    }
+
+    @Override
+    public void close() {
+        crosshair.save();
+        super.close();
     }
 
     @Override

@@ -36,10 +36,17 @@ public class CustomCrosshair extends Feature {
 
     public void togglePixel(int index) {
         pixels[index] = (pixels[index] == selectedColor) ? 0 : selectedColor;
+        save();
+    }
+
+    public void selectColor(int color) {
+        selectedColor = color;
+        save();
     }
 
     public void clear() {
         Arrays.fill(pixels, 0);
+        save();
     }
 
     public void renderCentered(DrawContext context, MinecraftClient client) {
@@ -73,7 +80,6 @@ public class CustomCrosshair extends Feature {
             }
             obj.addProperty("pixels", sb.toString());
             Files.writeString(path, obj.toString());
-            OptionsUtil.LOGGER.info("BrimVisual: прицел сохранён");
         } catch (Exception e) {
             OptionsUtil.LOGGER.error("BrimVisual: не удалось сохранить прицел", e);
         }
@@ -91,7 +97,6 @@ public class CustomCrosshair extends Feature {
             for (int i = 0; i < pixels.length && i < parts.length; i++) {
                 pixels[i] = Integer.parseInt(parts[i].trim());
             }
-            OptionsUtil.LOGGER.info("BrimVisual: прицел загружен");
         } catch (Exception e) {
             OptionsUtil.LOGGER.error("BrimVisual: не удалось загрузить прицел, оставляю стандартный", e);
         }

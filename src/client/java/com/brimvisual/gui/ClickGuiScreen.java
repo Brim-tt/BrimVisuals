@@ -20,6 +20,7 @@ public class ClickGuiScreen extends Screen {
 
     @Override
     protected void init() {
+        boolean hasEditor = FeatureManager.CROSSHAIR != null;
         int panelX = this.width / 2 - PANEL_W / 2;
         int y = this.height / 2 - 100;
 
@@ -33,6 +34,13 @@ public class ClickGuiScreen extends Screen {
             y += 26;
         }
 
+        if (hasEditor) {
+            addDrawableChild(ButtonWidget.builder(Text.literal("Редактор прицела"), b ->
+                    this.client.setScreen(new CrosshairEditorScreen(FeatureManager.CROSSHAIR)))
+                    .dimensions(panelX + 10, y + 36, PANEL_W - 20, 20).build());
+            y += 26;
+        }
+
         addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть"), b -> close())
                 .dimensions(panelX + 10, y + 38, PANEL_W - 20, 20).build());
     }
@@ -41,7 +49,8 @@ public class ClickGuiScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         int panelX = this.width / 2 - PANEL_W / 2;
         int panelY = this.height / 2 - 110;
-        int panelH = 130 + FeatureManager.FEATURES.size() * 26;
+        int panelH = 130 + FeatureManager.FEATURES.size() * 26
+                + (FeatureManager.CROSSHAIR != null ? 26 : 0);
 
         context.fill(0, 0, this.width, this.height, 0x90000000);
         context.fill(panelX, panelY, panelX + PANEL_W, panelY + panelH, 0xE0101018);

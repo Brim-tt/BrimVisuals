@@ -3,6 +3,7 @@ package com.brimvisual;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
@@ -19,11 +20,22 @@ public class FeatureManager {
         add(new Zoom());
         add(new Fullbright());
         add(new HudInfo());
-        add(new CustomCrosshair());
+
+        CustomCrosshair crosshair = new CustomCrosshair();
+        crosshair.load();
+        add(crosshair);
 
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CHAT, Identifier.of("brimvisual", "overlay"),
                 (g, tracker) -> HudOverlay.render(g));
+
+        HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, prev -> (context, tick) -> {
+            if (CROSSHAIR != null && CROSSHAIR.isEnabled()) {
+                CROSSHAIR.renderCentered(context, MinecraftClient.getInstance());
+            } else {
+                prev.render(context, tick);
+            }
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             for (Feature feature : FEATURES) {

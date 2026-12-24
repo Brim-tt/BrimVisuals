@@ -19,13 +19,8 @@ public class HudOverlay {
             context.drawText(client.textRenderer, "ZOOM: ВКЛ", x, y + 24, 0x55FF55, true);
         }
 
-        int nextY = y + 42;
         if (FeatureManager.HUD_INFO != null && FeatureManager.HUD_INFO.isEnabled()) {
-            nextY = FeatureManager.HUD_INFO.render(context, client, x, nextY);
-        }
-
-        if (FeatureManager.CROSSHAIR != null && FeatureManager.CROSSHAIR.isEnabled()) {
-            FeatureManager.CROSSHAIR.render(context, client);
+            FeatureManager.HUD_INFO.render(context, client, x, y + 42);
         }
     }
 }

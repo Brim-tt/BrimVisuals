@@ -19,6 +19,21 @@ jobs:
           echo "Строка mappings теперь:"
           grep mappings build.gradle
 
+      - name: Fix BrimVisual.java for Yarn
+        run: |
+          python3 - << 'EOF'
+          import re, pathlib
+          p = pathlib.Path("src/main/java/com/brimvisual/BrimVisual.java")
+          s = p.read_text()
+          s = s.replace("import net.minecraft.resources.ResourceLocation;", "")
+          s = s.replace("import net.minecraft.resources.*;", "")
+          s = s.replace("Identifier.fromNamespaceAndPath(", "Identifier.of(")
+          if "import net.minecraft.util.Identifier;" not in s:
+              s = re.sub(r"(package com\.brimvisual;\n)", r"\1import net.minecraft.util.Identifier;\n", s, count=1)
+          p.write_text(s)
+          print("Готово")
+          EOF
+
       - name: Write Java files
         run: |
           cat > src/client/java/com/brimvisual/Zoom.java << 'EOF'
